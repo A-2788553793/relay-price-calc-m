@@ -1,6 +1,10 @@
 #![cfg(all(feature = "ui", not(target_os = "android")))]
 
-use relay_price_calc_m::app::{create_window, MainWindow, Theme};
+use i_slint_core::{
+    input::{KeyEvent, KeyEventResult, KeyEventType},
+    window::WindowInner,
+};
+use relay_price_calc_m::app::{create_window, MainWindow, PriceInput, Theme};
 use slint::{
     platform::{
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
@@ -123,6 +127,60 @@ fn key(adapter: &MinimalSoftwareWindow, text: &str) {
 
 fn coefficient(window: &MainWindow, index: usize) -> slint::SharedString {
     window.get_models().row_data(index).unwrap().coefficient
+}
+
+#[test]
+fn android_ime_replacements_keep_decimal_input_and_validation() {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
+    let window = create_window().unwrap();
+    let input = window.global::<PriceInput>();
+    assert!(
+        !input.get_android_ime_workaround(),
+        "desktop keeps decimal mode"
+    );
+    window.show().unwrap();
+    snapshot(&adapter, "android-ime-input", 390, 844);
+    click(&adapter, 180.0, window.get_first_field_y());
+    key(&adapter, "x");
+    assert!(window.get_first_field_text().is_empty());
+    input.set_android_ime_workaround(true);
+
+    // Slint 1.14.1's Android NativeActivity backend commits the entire field,
+    // not just the last typed character. Cursor and anchor are UTF-8 offsets.
+    for (text, cursor, expected, error) in [
+        ("7", 1, "7", ""),
+        ("7.", 2, "7", ""),
+        ("7.2", 3, "7.2", ""),
+        ("7.25", 4, "7.25", ""),
+        ("7.125", 3, "7.125", ""),
+        ("7.25", 2, "7.25", ""),
+        ("７．２５", 12, "7.25", ""),
+        ("7.x", 3, "—", "请输入有效数字"),
+        (".5", 2, "0.5", ""),
+    ] {
+        let result = WindowInner::from_pub(window.window()).process_key_input(KeyEvent {
+            event_type: KeyEventType::CommitComposition,
+            text: text.into(),
+            replacement_range: Some(i32::MIN..i32::MAX),
+            cursor_position: Some(cursor),
+            anchor_position: Some(cursor),
+            ..Default::default()
+        });
+        assert_eq!(result, KeyEventResult::EventAccepted, "IME commit {text:?}");
+        assert_eq!(window.get_first_field_text(), text);
+        let field = window
+            .get_models()
+            .row_data(0)
+            .unwrap()
+            .fields
+            .row_data(0)
+            .unwrap();
+        assert_eq!(field.value, text);
+        assert_eq!(field.error, error);
+        assert_eq!(coefficient(&window, 0), expected);
+    }
+    window.hide().unwrap();
 }
 
 fn top(adapter: &MinimalSoftwareWindow, window: &MainWindow, height: f32) {

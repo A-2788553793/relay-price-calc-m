@@ -59,6 +59,12 @@ component CopyText inherits Text {
     vertical-stretch: 0;
 }
 
+// Slint 1.14 validates Android IME whole-field replacements as insertions in
+// decimal mode. Use plain text on Android and let the model validate the value.
+export global PriceInput {
+    in property <bool> android-ime-workaround: Platform.os == OperatingSystemType.android;
+}
+
 component PriceRow inherits VerticalLayout {
     in property <string> label;
     in property <string> error;
@@ -78,7 +84,7 @@ component PriceRow inherits VerticalLayout {
         font-size: 14px * Theme.scale;
         text: root.value;
         placeholder-text: root.unit == "%" ? "0 ~ 100" : "0";
-        input-type: decimal;
+        input-type: PriceInput.android-ime-workaround ? InputType.text : InputType.decimal;
         edited(text) => { root.edited(text); }
     }
     Text { text: root.error; min-height: 16px * Theme.scale; color: Theme.error; font-size: 12px * Theme.scale; wrap: word-wrap; }
