@@ -3542,7 +3542,6 @@ version = "0.2.3"
 dependencies = [
  "i-slint-core",
  "jni 0.21.1",
- "libc",
  "serde",
  "serde_json",
  "slint",

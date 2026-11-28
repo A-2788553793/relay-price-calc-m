@@ -18,11 +18,7 @@ required-features = ["ui"]
 
 [features]
 default = []
-ui = ["dep:slint", "dep:slint-build", "dep:jni", "dep:libc", "dep:i-slint-core"]
-# Local A/B build: change only the requested display refresh rate.
-android-refresh-120-test = ["ui"]
-# Local A/B build: request 120 Hz via Window rather than ANativeWindow.
-android-refresh-window-120-test = ["ui"]
+ui = ["dep:slint", "dep:slint-build", "dep:jni", "dep:i-slint-core"]
 
 [dependencies]
 serde = { version = "=1.0.229", features = ["derive"] }
@@ -35,7 +31,6 @@ slint = { version = "=1.14.1", optional = true, default-features = false, featur
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "=0.21.1", optional = true }
-libc = { version = "=0.2.191", optional = true }
 slint = { version = "=1.14.1", optional = true, default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }
 
 [build-dependencies]

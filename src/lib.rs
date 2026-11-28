@@ -25,13 +25,7 @@ fn android_main(app: slint::android::AndroidApp) {
             event,
             PollEvent::Main(MainEvent::InitWindow { .. } | MainEvent::GainedFocus)
         ) {
-            #[cfg(feature = "android-refresh-window-120-test")]
             android::request_window_refresh_rate(&refresh_app, last_request.clone());
-            #[cfg(not(feature = "android-refresh-window-120-test"))]
-            {
-                let request = android::request_high_refresh_rate(&refresh_app);
-                *last_request.lock().unwrap() = request;
-            }
         }
     })
     .expect("Android 界面初始化失败");

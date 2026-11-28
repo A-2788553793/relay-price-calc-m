@@ -10,117 +10,14 @@ pub(crate) type RefreshState = std::sync::Arc<std::sync::Mutex<RefreshRequest>>;
 pub(crate) enum RefreshRequest {
     #[default]
     Pending,
-    #[cfg(not(feature = "android-refresh-window-120-test"))]
-    AndroidTooOld(i32),
-    #[cfg(not(feature = "android-refresh-window-120-test"))]
-    AndroidVersionQueryFailed,
-    #[cfg(not(feature = "android-refresh-window-120-test"))]
-    NativeLibraryUnavailable,
-    #[cfg(not(feature = "android-refresh-window-120-test"))]
-    NativeSymbolUnavailable,
     WindowUnavailable,
     DisplayQueryFailed,
-    #[cfg(not(feature = "android-refresh-window-120-test"))]
     NoHigherMode,
-    TargetModeUnavailable(f32),
-    #[cfg(not(feature = "android-refresh-window-120-test"))]
-    Submitted {
-        rate: f32,
-        status: i32,
-    },
-    #[cfg(feature = "android-refresh-window-120-test")]
     WindowSubmitted(f32),
-    #[cfg(feature = "android-refresh-window-120-test")]
     WindowRequestFailed(f32),
 }
 
-#[cfg(not(feature = "android-refresh-window-120-test"))]
-type SetFrameRate = unsafe extern "C" fn(*mut libc::c_void, f32, i8) -> i32;
-
-#[cfg(not(feature = "android-refresh-window-120-test"))]
-struct NativeWindowLibrary(*mut libc::c_void);
-
-#[cfg(not(feature = "android-refresh-window-120-test"))]
-impl Drop for NativeWindowLibrary {
-    fn drop(&mut self) {
-        // SAFETY: this guard owns one successful dlopen reference.
-        unsafe { libc::dlclose(self.0) };
-    }
-}
-
-#[cfg(not(feature = "android-refresh-window-120-test"))]
-fn android_sdk_level(app: &slint::android::AndroidApp) -> jni::errors::Result<i32> {
-    // SAFETY: AndroidApp holds the live Java VM.
-    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
-    let mut env = vm.attach_current_thread()?;
-    let result = env.with_local_frame(4, |env| -> jni::errors::Result<i32> {
-        env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
-            .i()
-    });
-    if result.is_err() {
-        let _ = env.exception_clear();
-    }
-    result
-}
-
-/// Hint a supported same-resolution rate, without forcing a display switch.
-#[cfg(not(feature = "android-refresh-window-120-test"))]
-pub(crate) fn request_high_refresh_rate(app: &slint::android::AndroidApp) -> RefreshRequest {
-    let Ok(sdk) = android_sdk_level(app) else {
-        return RefreshRequest::AndroidVersionQueryFailed;
-    };
-    if sdk < 30 {
-        return RefreshRequest::AndroidTooOld(sdk);
-    }
-    let Some(window) = app.native_window() else {
-        return RefreshRequest::WindowUnavailable;
-    };
-    let Ok(display) = display_info(app) else {
-        return RefreshRequest::DisplayQueryFailed;
-    };
-    let test_target = cfg!(feature = "android-refresh-120-test").then_some(120.0);
-    let Some(rate) = crate::refresh_rate::choose(&display.same_resolution_rates, test_target)
-    else {
-        return test_target.map_or(
-            RefreshRequest::NoHigherMode,
-            RefreshRequest::TargetModeUnavailable,
-        );
-    };
-
-    // This public NDK symbol is exported by libnativewindow, not libandroid.
-    // It may not be in the app's default lookup scope. Load it explicitly on API 30+.
-    // SAFETY: the name is NUL-terminated and the flags are valid for dlopen.
-    let handle = unsafe {
-        libc::dlopen(
-            c"libnativewindow.so".as_ptr(),
-            libc::RTLD_NOW | libc::RTLD_LOCAL,
-        )
-    };
-    if handle.is_null() {
-        return RefreshRequest::NativeLibraryUnavailable;
-    }
-    let library = NativeWindowLibrary(handle);
-    // SAFETY: library owns the live handle and the name is NUL-terminated.
-    let symbol = unsafe { libc::dlsym(library.0, c"ANativeWindow_setFrameRate".as_ptr()) };
-    if symbol.is_null() {
-        return RefreshRequest::NativeSymbolUnavailable;
-    }
-    // SAFETY: this matches the NDK ABI; library and window remain live during the call.
-    let set_rate = unsafe { std::mem::transmute::<*mut libc::c_void, SetFrameRate>(symbol) };
-    const FRAME_RATE_COMPATIBILITY_DEFAULT: i8 = 0;
-    // ANativeWindow_setFrameRate requests seamless switches only.
-    let status = unsafe {
-        set_rate(
-            window.ptr().as_ptr().cast(),
-            rate,
-            FRAME_RATE_COMPATIBILITY_DEFAULT,
-        )
-    };
-    RefreshRequest::Submitted { rate, status }
-}
-
-/// The window-only comparison never also submits a native surface request.
-#[cfg(feature = "android-refresh-window-120-test")]
+/// Submit only a window preference and do not block the native event loop.
 pub(crate) fn request_window_refresh_rate(app: &slint::android::AndroidApp, state: RefreshState) {
     let ui_app = app.clone();
     app.run_on_java_main_thread(Box::new(move || {
@@ -129,15 +26,12 @@ pub(crate) fn request_window_refresh_rate(app: &slint::android::AndroidApp, stat
     }));
 }
 
-#[cfg(feature = "android-refresh-window-120-test")]
 fn apply_window_refresh_rate(app: &slint::android::AndroidApp) -> RefreshRequest {
     let Ok(display) = display_info(app) else {
         return RefreshRequest::DisplayQueryFailed;
     };
-    const TARGET: f32 = 120.0;
-    let Some(rate) = crate::refresh_rate::choose(&display.same_resolution_rates, Some(TARGET))
-    else {
-        return RefreshRequest::TargetModeUnavailable(TARGET);
+    let Some(rate) = crate::refresh_rate::choose(&display.same_resolution_rates) else {
+        return RefreshRequest::NoHigherMode;
     };
     match set_window_refresh_rate(app, rate) {
         Ok(true) => RefreshRequest::WindowSubmitted(rate),
@@ -146,7 +40,6 @@ fn apply_window_refresh_rate(app: &slint::android::AndroidApp) -> RefreshRequest
     }
 }
 
-#[cfg(feature = "android-refresh-window-120-test")]
 fn set_window_refresh_rate(
     app: &slint::android::AndroidApp,
     rate: f32,
@@ -297,39 +190,12 @@ pub(crate) fn refresh_diagnostics(
     let rate_text = |rate: f32| format!("{rate:.2} Hz");
     let status = match request {
         RefreshRequest::Pending => "未触发".into(),
-        #[cfg(not(feature = "android-refresh-window-120-test"))]
-        RefreshRequest::AndroidTooOld(sdk) => {
-            format!("系统 API {sdk}，高刷接口需 Android 11 或更新")
-        }
-        #[cfg(not(feature = "android-refresh-window-120-test"))]
-        RefreshRequest::AndroidVersionQueryFailed => "读取系统 API 版本失败".into(),
-        #[cfg(not(feature = "android-refresh-window-120-test"))]
-        RefreshRequest::NativeLibraryUnavailable => "打开 libnativewindow.so 失败".into(),
-        #[cfg(not(feature = "android-refresh-window-120-test"))]
-        RefreshRequest::NativeSymbolUnavailable => "窗口库未导出高刷接口".into(),
         RefreshRequest::WindowUnavailable => "没有可用窗口".into(),
         RefreshRequest::DisplayQueryFailed => "读取显示模式失败".into(),
-        #[cfg(not(feature = "android-refresh-window-120-test"))]
         RefreshRequest::NoHigherMode => "同分辨率没有高于 60 Hz 的模式".into(),
-        RefreshRequest::TargetModeUnavailable(target) => {
-            format!(
-                "同分辨率没有接近 {} 的对照模式，未发出请求",
-                rate_text(target)
-            )
-        }
-        #[cfg(not(feature = "android-refresh-window-120-test"))]
-        RefreshRequest::Submitted { rate, status: 0 } => {
-            format!("{}，接口返回 0（不代表屏幕已切换）", rate_text(rate))
-        }
-        #[cfg(not(feature = "android-refresh-window-120-test"))]
-        RefreshRequest::Submitted { rate, status } => {
-            format!("{}，接口返回错误 {status}", rate_text(rate))
-        }
-        #[cfg(feature = "android-refresh-window-120-test")]
         RefreshRequest::WindowSubmitted(rate) => {
             format!("窗口属性 {} 已提交（不代表屏幕已切换）", rate_text(rate))
         }
-        #[cfg(feature = "android-refresh-window-120-test")]
         RefreshRequest::WindowRequestFailed(rate) => {
             format!("窗口属性 {} 提交失败", rate_text(rate))
         }
