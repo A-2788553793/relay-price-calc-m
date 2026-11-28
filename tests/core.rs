@@ -23,7 +23,9 @@ fn input(values: [&str; 5]) -> ModelInput {
 fn form_with_coefficients(first: &str, second: &str) -> FormState {
     let mut form = FormState::default();
     for (index, value) in [first, second].into_iter().enumerate() {
-        form.set(index, 1, value.into());
+        if !value.is_empty() {
+            form.models[index].values = ["0", value, "", "", "0"].map(String::from);
+        }
     }
     form
 }
@@ -75,7 +77,7 @@ fn updated_formula_changes_the_winner_against_an_output_only_model() {
     let form = FormState {
         models: [
             input(["3", "15", "3.75", "0.3", "80"]),
-            input(["", "10", "", "", ""]),
+            input(["0", "10", "", "", "0"]),
         ],
     };
     assert_eq!(form.coefficient_text(0), "6.84");
@@ -199,6 +201,12 @@ fn parser_rejects_invalid_and_non_finite_numbers() {
         ".",
         "1%2",
         "%1",
+        "%",
+        "％％",
+        " ％ ",
+        "80%%",
+        "８０％%",
+        "80 % %",
         "１．２。３",
         "NaN",
         "nan",
@@ -287,6 +295,7 @@ fn coefficient_formatting_trims_rounds_and_preserves_tiny_nonzero_values() {
         (1e-8, "1.000e-8"),
         (1e-300, "1.000e-300"),
         (-1e-8, "-1.000e-8"),
+        (1e308, "1.000e308"),
     ] {
         assert_eq!(format_coefficient(value), expected, "{value}");
     }
@@ -412,12 +421,15 @@ fn setting_each_field_recalculates_coefficients_and_winners_immediately() {
         (0, 2, "3.75", 18.0, 0.0, 0),
         (0, 3, "0.3", 18.0, 0.0, 0),
         (0, 4, "80", 6.84, 0.0, 0),
-        (1, 1, "20", 6.84, 20.0, 1),
+        (1, 1, "20", 6.84, 20.0, 0),
+        (1, 0, "0", 6.84, 20.0, 0),
+        (1, 4, "0", 6.84, 20.0, 1),
         (1, 1, "10", 6.84, 10.0, 1),
         (0, 4, "100", 4.05, 10.0, 1),
         (1, 1, "4.05", 4.05, 4.05, 0),
         (0, 1, "", 4.05, 4.05, 0),
-        (0, 2, "", 0.3, 4.05, 1),
+        (0, 2, "", 0.3, 4.05, 0),
+        (0, 2, "0", 0.3, 4.05, 1),
     ] {
         form.set(model, field, text.into());
         assert_eq!(form.models[model].values[field], text);
@@ -576,16 +588,26 @@ fn summary_uses_calculated_values_and_relative_epsilon_for_equality() {
     let mut mixed = FormState::default();
     mixed.models[0] = input(["2", "3", "", "", "0"]);
     mixed.models[1] = input(["", "", "2", "3", "100"]);
-    for form in [
-        form_with_coefficients("16.59", "16.59"),
-        form_with_coefficients("1", "1.0000000000005"),
-        form_with_coefficients("1e-200", "1.0000000000005e-200"),
-        mixed,
+    for (form, expected) in [
+        (form_with_coefficients("16.59", "16.59"), "价格系数相同"),
+        (
+            form_with_coefficients("1", "1.0000000000005"),
+            "差值在比较容差内，视为并列",
+        ),
+        (
+            form_with_coefficients("1e-200", "1.0000000000005e-200"),
+            "差值在比较容差内，视为并列",
+        ),
+        (
+            form_with_coefficients("1000000000000", "1000000000001"),
+            "差值在比较容差内，视为并列",
+        ),
+        (mixed, "价格系数相同"),
     ] {
         let summary = form.summary();
         assert_eq!(summary.winner, 0);
         assert_eq!(summary.headline, "参与比较的模型一样贵");
-        assert_eq!(summary.detail, "价格系数相同");
+        assert_eq!(summary.detail, expected);
         assert!(form
             .ranking()
             .iter()
@@ -623,9 +645,18 @@ fn summary_reports_one_hundred_percent_saving_for_zero_versus_positive() {
 #[test]
 fn summary_does_not_claim_zero_difference_when_displayed_coefficients_match() {
     for (lower, higher) in [("1", "1.00000000001"), ("1e-200", "1.0000001e-200")] {
+        assert_eq!(
+            format_coefficient(lower.parse().unwrap()),
+            format_coefficient(higher.parse().unwrap())
+        );
         for (first, second, winner) in [(lower, higher, 1), (higher, lower, 2)] {
             let form = form_with_coefficients(first, second);
-            assert_eq!(form.coefficient_text(0), form.coefficient_text(1));
+            let displayed = [form.coefficient_text(0), form.coefficient_text(1)];
+            assert_ne!(displayed[0], displayed[1]);
+            assert!(
+                displayed[(winner - 1) as usize].parse::<f64>().unwrap()
+                    < displayed[(2 - winner) as usize].parse::<f64>().unwrap()
+            );
             assert_eq!(form.summary().winner, winner);
             assert_eq!(form.summary().detail, "便宜不到0.1% · 以较贵模型为基准");
             assert_eq!(form.ranking()[1].saving_text, "最便宜的比它便宜不到0.1%");
@@ -661,7 +692,10 @@ fn form_overflow_is_excluded_without_corrupting_other_models() {
         assert_eq!(form.ranking().len(), 1);
         assert_eq!(form.ranking()[0].index, 1 - bad_model);
         assert_eq!(form.summary().winner, -1);
+        assert_eq!(form.summary().headline, "数值过大，无法计算");
+        assert!(form.summary().detail.contains(&form.model_name(bad_model)));
         assert!(form.summary().detail.contains("有 1 个模型数值有误"));
+        assert!(!form.summary().detail.contains("再填写"));
         for other in 0..MODEL_COUNT {
             if other != bad_model {
                 assert_eq!(form.models[other], before.models[other]);
@@ -692,12 +726,78 @@ fn explicit_zero_is_a_valid_participant_but_an_empty_model_is_not() {
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].index, zero_index);
         assert_eq!(ranked[0].coefficient, 0.0);
+        assert_eq!(ranked[0].place, 0);
         assert_eq!(form.summary().winner, 0);
         assert_eq!(form.coefficient_text(1 - zero_index), "—");
         assert_eq!(form.coefficient_text(zero_index), "0");
         form.set(1 - zero_index, 1, "5".into());
+        assert_eq!(
+            form.summary().winner,
+            0,
+            "an explicit zero is not a complete quote"
+        );
+        for index in 0..MODEL_COUNT {
+            form.set(index, 0, "0".into());
+            form.set(index, 4, "0".into());
+        }
         assert_eq!(form.ranking().len(), 2);
         assert_eq!(form.summary().winner, (zero_index + 1) as i32);
+    }
+}
+
+#[test]
+fn estimates_show_coefficients_without_places_savings_or_a_winner() {
+    let mut form = FormState::default();
+    form.models[0] = input(["", "", "", "", "80％"]);
+    form.models[1] = input(["2", "", "", "", ""]);
+    assert_eq!(form.coefficient_text(0), "0");
+    assert_eq!(form.coefficient_text(1), "2");
+    let summary = form.summary();
+    assert_eq!(summary.headline, "价格系数暂估，暂不比较");
+    assert_eq!(summary.winner, 0);
+    assert!(summary.detail.contains("空白暂按 0"));
+    assert!(summary.detail.contains("缓存率"));
+    let previews = form.ranking();
+    assert_eq!(
+        previews.iter().map(|row| row.index).collect::<Vec<_>>(),
+        [0, 1]
+    );
+    assert!(previews
+        .iter()
+        .all(|row| row.place == 0 && !row.is_best && row.saving_text.is_empty()));
+}
+
+#[test]
+fn compare_only_requires_explicit_rate_and_prices_with_nonzero_weights() {
+    let mut form = FormState::default();
+    form.models[0] = input(["0", "2", "", "", "0%"]);
+    form.models[1] = input(["", "", "0", "3", "１００％"]);
+    assert_eq!(form.summary().winner, 1);
+    form.set(0, 4, "0.1".into());
+    assert_eq!(form.summary().winner, 0);
+    form.set(0, 2, "0".into());
+    form.set(0, 3, "0".into());
+    assert_eq!(form.summary().winner, 1);
+    form.set(0, 4, " ".into());
+    assert_eq!(form.summary().winner, 0);
+    assert!(form.summary().detail.contains("请补齐缓存率"));
+}
+
+#[test]
+fn percentage_syntax_is_only_allowed_as_a_single_cache_rate_suffix() {
+    let mut form = form_with_coefficients("3", "4");
+    for text in ["%", "％％", "80%%"] {
+        form.set(0, 4, text.into());
+        assert_eq!(form.models[0].field_error(4), "请输入有效数字");
+        assert_eq!(form.summary().winner, -1);
+        assert_eq!(form.ranking().len(), 1);
+    }
+    form.set(0, 4, "８０ ％".into());
+    assert!(form.models[0].field_error(4).is_empty());
+    for field in 0..4 {
+        form.set(0, field, "1%".into());
+        assert_eq!(form.models[0].field_error(field), "请输入有效数字");
+        form.set(0, field, "1".into());
     }
 }
 

@@ -64,6 +64,15 @@ fn callbacks_save_immediately_and_reopened_window_restores_inputs_names_and_sett
         !dir.0.join("config.json").exists(),
         "opening alone must not overwrite any file"
     );
+    window.invoke_clear_requested();
+    window.invoke_clear_confirmed();
+    window.invoke_clear_model_requested(0);
+    window.invoke_undo_clear_model_requested(0);
+    assert!(!window.get_show_clear_confirmation());
+    assert!(
+        !dir.0.join("config.json").exists(),
+        "empty actions must not write"
+    );
     window.invoke_name_edited(1, "保存模型二".into());
     window.invoke_field_edited(1, 0, " ３.５ ".into());
     window.invoke_field_edited(0, 4, "not-a-number".into());
@@ -101,7 +110,52 @@ fn callbacks_save_immediately_and_reopened_window_restores_inputs_names_and_sett
     assert_eq!(cleared.form.models[1].name, "保存模型二");
     assert!(cleared.form.models[1].values.iter().all(String::is_empty));
     assert_eq!(cleared.form.models[0].values[4], "not-a-number");
+    assert!(cleared.dark_mode);
+    assert_eq!(cleared.text_size, 18);
+    assert!(reopened.get_clear_states().row_data(1).unwrap().can_undo);
+    let before = fs::read(dir.0.join("config.json")).unwrap();
     reopened.invoke_clear_requested();
+    assert!(reopened.get_show_clear_confirmation());
+    assert_eq!(fs::read(dir.0.join("config.json")).unwrap(), before);
+    reopened.invoke_clear_cancelled();
+    assert_eq!(fs::read(dir.0.join("config.json")).unwrap(), before);
+    assert!(reopened.get_clear_states().row_data(1).unwrap().can_undo);
+    reopened.invoke_undo_clear_model_requested(1);
+    let undone = ConfigStore::in_directory(&dir.0).load().config;
+    assert_eq!(undone.form.models[1].values[0], " ３.５ ");
+    assert_eq!(undone.form.models[1].name, "保存模型二");
+    assert_eq!(undone.form.models[0].values[4], "not-a-number");
+    assert!(undone.dark_mode);
+    assert_eq!(undone.text_size, 18);
+    drop(reopened);
+    let reopened = create_window_with_store(ConfigStore::in_directory(&dir.0)).unwrap();
+    assert_eq!(
+        reopened
+            .get_models()
+            .row_data(1)
+            .unwrap()
+            .fields
+            .row_data(0)
+            .unwrap()
+            .value,
+        " ３.５ "
+    );
+    reopened.invoke_clear_model_requested(1);
+    drop(reopened);
+    let reopened = create_window_with_store(ConfigStore::in_directory(&dir.0)).unwrap();
+    assert!(!reopened.get_clear_states().row_data(1).unwrap().can_undo);
+    reopened.invoke_undo_clear_model_requested(1);
+    assert!(reopened
+        .get_models()
+        .row_data(1)
+        .unwrap()
+        .fields
+        .row_data(0)
+        .unwrap()
+        .value
+        .is_empty());
+    reopened.invoke_clear_requested();
+    reopened.invoke_clear_confirmed();
     let cleared = ConfigStore::in_directory(&dir.0).load().config;
     assert!(cleared
         .form
@@ -116,6 +170,8 @@ fn callbacks_save_immediately_and_reopened_window_restores_inputs_names_and_sett
     reopened.invoke_field_edited(3, 0, "9".into());
     reopened.invoke_clear_model_requested(2);
     reopened.invoke_clear_model_requested(-1);
+    reopened.invoke_undo_clear_model_requested(2);
+    reopened.invoke_undo_clear_model_requested(-1);
     assert_eq!(fs::read(dir.0.join("config.json")).unwrap(), before);
     drop(reopened);
     // Actual pointer/key events: verify the visible editor, saved JSON and a
@@ -150,6 +206,16 @@ fn callbacks_save_immediately_and_reopened_window_restores_inputs_names_and_sett
     key(&adapter, "-");
     key(&adapter, "9");
     assert_eq!(typed.get_first_field_text(), "-9");
+    typed.invoke_undo_clear_model_requested(0);
+    assert_eq!(
+        typed.get_first_field_text(),
+        "-9",
+        "stale undo cannot replace new edits"
+    );
+    assert_eq!(
+        ConfigStore::in_directory(&dir.0).load().config.form.models[0].values[0],
+        "-9"
+    );
     assert!(!typed
         .get_models()
         .row_data(0)
@@ -164,6 +230,17 @@ fn callbacks_save_immediately_and_reopened_window_restores_inputs_names_and_sett
         &adapter,
         typed.get_clear_all_button_x(),
         typed.get_clear_all_button_y(),
+    );
+    assert!(typed.get_show_clear_confirmation());
+    assert_eq!(
+        ConfigStore::in_directory(&dir.0).load().config.form.models[0].values[0],
+        "-9"
+    );
+    render(&adapter);
+    click(
+        &adapter,
+        typed.get_clear_confirm_button_x(),
+        typed.get_clear_confirm_button_y(),
     );
     render(&adapter);
     assert!(typed.get_first_field_text().is_empty());

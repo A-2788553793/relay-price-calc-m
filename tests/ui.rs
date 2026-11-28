@@ -54,6 +54,16 @@ fn click(adapter: &MinimalSoftwareWindow, x: f32, y: f32) {
     });
 }
 
+fn click_confirm_clear(adapter: &MinimalSoftwareWindow, window: &MainWindow) {
+    assert!(window.get_show_clear_confirmation());
+    click(
+        adapter,
+        window.get_clear_confirm_button_x(),
+        window.get_clear_confirm_button_y(),
+    );
+    assert!(!window.get_show_clear_confirmation());
+}
+
 fn assert_touch_target(name: &str, bounds: [f32; 4], viewport: [f32; 2]) {
     let [x, y, width, height] = bounds;
     let [window_width, window_height] = viewport;
@@ -197,6 +207,146 @@ fn top(adapter: &MinimalSoftwareWindow, window: &MainWindow, height: f32) {
 }
 
 #[test]
+fn clear_confirmation_protects_prices_and_group_undo() {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
+    let window = create_window().unwrap();
+    window.show().unwrap();
+    window.set_text_size(20);
+    snapshot(&adapter, "clear-empty", 320, 360);
+
+    let clear_all = |adapter: &MinimalSoftwareWindow| {
+        click(
+            adapter,
+            window.get_clear_all_button_x(),
+            window.get_clear_all_button_y(),
+        );
+    };
+    let cancel = |adapter: &MinimalSoftwareWindow| {
+        click(
+            adapter,
+            window.get_clear_cancel_button_x(),
+            window.get_clear_cancel_button_y(),
+        );
+    };
+    let status = |index| window.get_clear_states().row_data(index).unwrap();
+    assert!(!window.get_can_clear_all());
+    clear_all(&adapter);
+    window.invoke_clear_requested();
+    assert!(!window.get_show_clear_confirmation());
+    assert!(window.get_clear_feedback().is_empty());
+    assert!(!status(0).has_prices && !status(0).can_undo);
+
+    window.invoke_field_edited(0, 0, " ３.５ ".into());
+    window.invoke_field_edited(0, 1, "无效值".into());
+    window.invoke_field_edited(1, 2, "8".into());
+    window.invoke_clear_confirmed(); // A stray confirmation cannot clear an active form.
+    assert!(status(0).has_prices && status(1).has_prices);
+    window.invoke_clear_model_requested(0);
+    window.invoke_clear_model_requested(0); // Do not replace the existing snapshot.
+    assert!(!status(0).has_prices && status(0).can_undo);
+    assert!(status(0).feedback.contains("退出前可撤销"));
+    window.invoke_name_edited(0, "新模型名".into());
+    window.invoke_settings_edited(true, 20);
+    window.invoke_field_edited(1, 2, "9".into());
+    assert!(status(0).can_undo);
+
+    clear_all(&adapter);
+    assert!(window.get_show_clear_confirmation());
+    assert!(status(0).can_undo && status(1).has_prices);
+    snapshot(&adapter, "clear-confirm-narrow", 320, 360);
+    assert_touch_target(
+        "confirm clear",
+        [
+            window.get_clear_confirm_button_x(),
+            window.get_clear_confirm_button_y(),
+            window.get_clear_confirm_button_width(),
+            window.get_clear_confirm_button_height(),
+        ],
+        [320.0, 360.0],
+    );
+    cancel(&adapter);
+    assert!(!window.get_show_clear_confirmation());
+    assert!(status(0).can_undo && status(1).has_prices);
+
+    clear_all(&adapter);
+    key(&adapter, " "); // Default keyboard focus must be on Cancel, not Confirm.
+    assert!(!window.get_show_clear_confirmation());
+    assert!(status(0).can_undo && status(1).has_prices);
+    clear_all(&adapter);
+    key(&adapter, "\u{001b}");
+    assert!(!window.get_show_clear_confirmation());
+    assert!(status(0).can_undo && status(1).has_prices);
+
+    window.invoke_clear_model_requested(1);
+    assert!(status(0).can_undo && status(1).can_undo);
+    assert!(!window.get_can_clear_all());
+    clear_all(&adapter);
+    assert!(!window.get_show_clear_confirmation());
+    window.invoke_undo_clear_model_requested(0);
+    window.invoke_undo_clear_model_requested(0); // Each successful undo is one-shot.
+    assert!(status(0).has_prices && !status(0).can_undo && status(1).can_undo);
+    let model = window.get_models().row_data(0).unwrap();
+    assert_eq!(model.name, "新模型名");
+    assert_eq!(model.fields.row_data(0).unwrap().value, " ３.５ ");
+    assert_eq!(model.fields.row_data(1).unwrap().value, "无效值");
+    assert!(!model.fields.row_data(1).unwrap().error.is_empty());
+
+    window.invoke_clear_model_requested(0);
+    window.invoke_field_edited(0, 0, "".into()); // Unchanged value is not an edit.
+    assert!(status(0).can_undo);
+    window.invoke_field_edited(0, 0, "5".into());
+    assert!(!status(0).can_undo);
+    assert!(status(0).feedback.contains("撤销已失效"));
+    window.invoke_undo_clear_model_requested(0);
+    assert_eq!(coefficient(&window, 0), "5");
+    window.invoke_field_edited(0, 0, "".into());
+    window.invoke_undo_clear_model_requested(0);
+    assert_eq!(
+        coefficient(&window, 0),
+        "—",
+        "erase must not revive stale undo"
+    );
+    assert!(!status(0).can_undo && status(1).can_undo);
+
+    window.invoke_field_edited(0, 0, " ".into()); // Stored whitespace can still be cleared.
+    assert!(window.get_can_clear_all());
+    clear_all(&adapter);
+    click_confirm_clear(&adapter, &window);
+    assert!(!window.get_can_clear_all() && !status(1).can_undo);
+    assert!(window.get_clear_feedback().contains("已清空全部价格"));
+    window.invoke_undo_clear_model_requested(1);
+    assert!(!status(1).has_prices);
+    assert_eq!(window.get_models().row_data(0).unwrap().name, "新模型名");
+    assert!(window.get_dark_mode());
+    assert_eq!(window.get_text_size(), 20);
+    window.hide().unwrap();
+}
+
+#[test]
+fn closer_coefficients_use_the_same_distinct_precision_in_cards_and_ranking() {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(adapter))).unwrap();
+    let window = create_window().unwrap();
+    for (model, output) in ["2.00004", "2.00002"].into_iter().enumerate() {
+        for (field, text) in [(0, "0"), (1, output), (4, "0")] {
+            window.invoke_field_edited(model as i32, field, text.into());
+        }
+    }
+    assert_eq!(window.get_winner(), 2);
+    assert_eq!(coefficient(&window, 0), "2.00004");
+    assert_eq!(coefficient(&window, 1), "2.00002");
+    assert_eq!(
+        window.get_ranking().row_data(0).unwrap().coefficient,
+        "2.00002"
+    );
+    assert_eq!(
+        window.get_ranking().row_data(1).unwrap().coefficient,
+        "2.00004"
+    );
+}
+
+#[test]
 fn mobile_ui_callbacks_rendering_and_resizing() {
     let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
@@ -213,6 +363,18 @@ fn mobile_ui_callbacks_rendering_and_resizing() {
         window.invoke_field_edited(0, index as i32, (*text).into());
     }
     window.invoke_field_edited(1, 1, "20".into());
+    assert_eq!(window.get_winner(), 0);
+    assert_eq!(window.get_ranking_title(), "价格系数预览");
+    assert!(window.get_models().row_data(1).unwrap().estimate);
+    assert!(window
+        .get_ranking()
+        .iter()
+        .all(|row| row.place.is_empty() && !row.best && row.saving.is_empty()));
+    window.invoke_field_edited(1, 0, "0".into());
+    window.invoke_field_edited(1, 4, "0".into());
+    assert_eq!(window.get_winner(), 1);
+    assert_eq!(window.get_ranking_title(), "价格排名");
+    assert!(!window.get_models().row_data(1).unwrap().estimate);
     assert_eq!(coefficient(&window, 0), "6.84");
     assert_eq!(coefficient(&window, 1), "20");
     assert!(window.get_models().row_data(2).is_none());
@@ -263,6 +425,9 @@ fn mobile_ui_callbacks_rendering_and_resizing() {
     assert_eq!(window.get_ranking().row_count(), 1);
     assert_eq!(coefficient(&window, 0), "6.84");
     window.invoke_clear_requested();
+    assert!(window.get_show_clear_confirmation());
+    assert_eq!(window.get_ranking().row_count(), 1);
+    window.invoke_clear_confirmed();
     assert_eq!(window.get_ranking().row_count(), 0);
     for model in window.get_models().iter() {
         assert_eq!(model.coefficient, "—");
@@ -284,10 +449,18 @@ fn mobile_ui_callbacks_rendering_and_resizing() {
         window.get_clear_all_button_x(),
         window.get_clear_all_button_y(),
     );
+    assert!(window.get_show_clear_confirmation());
+    assert_eq!(
+        coefficient(&window, 1),
+        "8",
+        "request does not clear prices"
+    );
+    snapshot(&adapter, "confirm-clear", 390, 844);
+    click_confirm_clear(&adapter, &window);
     assert_eq!(
         window.get_ranking().row_count(),
         0,
-        "real clear-all click empties ranking"
+        "real confirm click empties ranking"
     );
     assert_eq!(coefficient(&window, 1), "—");
     snapshot(&adapter, "cleared", 390, 844);
@@ -405,6 +578,34 @@ fn mobile_ui_callbacks_rendering_and_resizing() {
         window.get_first_field_text().is_empty(),
         "per-model clear must empty the visible editor after actual typing"
     );
+    click(
+        &adapter,
+        window.get_first_clear_x(),
+        window.get_first_clear_y(),
+    );
+    assert!(
+        window.get_first_field_text().is_empty(),
+        "repeat clear is a no-op"
+    );
+    click(
+        &adapter,
+        window.get_first_undo_clear_x(),
+        window.get_first_undo_clear_y(),
+    );
+    snapshot(&adapter, "typed-per-model-restored", 390, 844);
+    assert_eq!(window.get_first_field_text(), "7");
+    assert!(window
+        .get_clear_states()
+        .row_data(0)
+        .unwrap()
+        .feedback
+        .contains("已恢复"));
+    click(
+        &adapter,
+        window.get_first_clear_x(),
+        window.get_first_clear_y(),
+    );
+    snapshot(&adapter, "typed-per-model-cleared-again", 390, 844);
     // Repeated edits after clearing must keep both directions alive, including
     // external model changes while the editor is focused and invalid text.
     click(&adapter, 180.0, window.get_first_field_y());
@@ -426,6 +627,7 @@ fn mobile_ui_callbacks_rendering_and_resizing() {
         window.get_clear_all_button_x(),
         window.get_clear_all_button_y(),
     );
+    click_confirm_clear(&adapter, &window);
     snapshot(&adapter, "typed-all-cleared", 390, 844);
     assert!(
         window.get_first_field_text().is_empty(),
@@ -441,6 +643,7 @@ fn mobile_ui_callbacks_rendering_and_resizing() {
         window.get_clear_all_button_x(),
         window.get_clear_all_button_y(),
     );
+    click_confirm_clear(&adapter, &window);
     snapshot(&adapter, "typed-all-cleared-again", 390, 844);
     assert!(
         window.get_first_field_text().is_empty(),

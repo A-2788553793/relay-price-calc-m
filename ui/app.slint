@@ -16,7 +16,8 @@ export global Theme {
 }
 
 export struct PriceField { label: string, value: string, error: string, unit: string }
-export struct ModelCard { name: string, fields: [PriceField], coefficient: string, error: string, best: bool }
+export struct ClearState { has-prices: bool, can-undo: bool, feedback: string }
+export struct ModelCard { name: string, fields: [PriceField], coefficient: string, error: string, best: bool, estimate: bool }
 export struct RankingRow { name: string, place: string, coefficient: string, saving: string, best: bool }
 
 // A predictable mobile touch target; unlike native-style Button internals,
@@ -92,6 +93,7 @@ component PriceRow inherits VerticalLayout {
 
 component ModelPanel inherits Rectangle {
     in property <ModelCard> model;
+    in property <ClearState> clear-state;
     in property <int> number;
     out property <length> name-y: name-input.absolute-position.y + name-input.height / 2;
     out property <string> name-text: name-input.text;
@@ -100,9 +102,12 @@ component ModelPanel inherits Rectangle {
     out property <string> field-text: first-field.input-text;
     out property <length> clear-x: clear-button.absolute-position.x + clear-button.width / 2;
     out property <length> clear-y: clear-button.absolute-position.y + clear-button.height / 2;
+    out property <length> undo-clear-x: undo-clear-button.absolute-position.x + undo-clear-button.width / 2;
+    out property <length> undo-clear-y: undo-clear-button.absolute-position.y + undo-clear-button.height / 2;
     callback edited(int, string);
     callback renamed(string);
     callback cleared();
+    callback undo-cleared();
     background: Theme.surface;
     border-color: root.model.best ? Theme.accent : Theme.border;
     border-width: root.model.best ? 2px : 1px;
@@ -113,7 +118,22 @@ component ModelPanel inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             Text { text: "模型 " + root.number; color: Theme.accent; font-size: 16px * Theme.scale; font-weight: 700; vertical-alignment: center; }
-            clear-button := ActionButton { text: "清除此项"; clicked => { root.cleared(); } }
+            clear-button := ActionButton {
+                text: "清空本组价格";
+                enabled: root.clear-state.has-prices;
+                clicked => { root.cleared(); }
+            }
+        }
+        HorizontalLayout {
+            visible: root.clear-state.feedback != "";
+            spacing: 8px;
+            CopyText { text: root.clear-state.feedback; vertical-alignment: center; }
+            undo-clear-button := ActionButton {
+                visible: root.clear-state.can-undo;
+                enabled: root.clear-state.can-undo;
+                text: "撤销清空";
+                clicked => { root.undo-cleared(); }
+            }
         }
         // Always show the entire name; LineEdit itself scrolls horizontally while editing.
         Text { text: root.model.name; color: Theme.text; font-size: 18px * Theme.scale; font-weight: 700; wrap: word-wrap; }
@@ -139,8 +159,8 @@ component ModelPanel inherits Rectangle {
             edited(text) => { root.edited(index, text); }
         }
         Rectangle { height: 1px; background: Theme.border; }
-        CopyText { text: root.model.best ? "价格系数 · 当前最低" : "价格系数"; }
-        Text { text: root.model.coefficient; color: Theme.accent; font-size: 24px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+        CopyText { text: root.model.best ? "价格系数 · 当前最低" : root.model.estimate ? "价格系数 · 暂估" : "价格系数"; }
+        Text { text: root.model.coefficient; color: Theme.accent; font-size: 24px * Theme.scale; font-weight: 700; wrap: char-wrap; }
         Text { text: root.model.error; min-height: 16px * Theme.scale; color: Theme.error; font-size: 12px * Theme.scale; wrap: word-wrap; }
     }
 }
@@ -157,9 +177,17 @@ export component MainWindow inherits Window {
     full-screen: false;
     in property <[ModelCard]> models;
     in property <[RankingRow]> ranking;
+    in property <string> ranking-title;
     in property <string> headline;
     in property <string> detail;
     in property <string> storage-status;
+    in property <[ClearState]> clear-states;
+    in property <bool> can-clear-all;
+    in property <string> clear-feedback;
+    in property <bool> show-clear-confirmation;
+    changed show-clear-confirmation => {
+        if root.show-clear-confirmation { clear-cancel-button.focus(); }
+    }
     in property <int> winner;
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
@@ -171,7 +199,10 @@ export component MainWindow inherits Window {
     callback field-edited(int, int, string);
     callback name-edited(int, string);
     callback clear-model-requested(int);
+    callback undo-clear-model-requested(int);
     callback clear-requested();
+    callback clear-cancelled();
+    callback clear-confirmed();
     callback settings-edited(bool, int);
     callback open-project-requested();
     out property <length> content-offset: content-scroll.viewport-y;
@@ -196,6 +227,12 @@ export component MainWindow inherits Window {
     out property <length> clear-all-button-y: clear-all-button.absolute-position.y + clear-all-button.height / 2;
     out property <length> clear-all-button-width: clear-all-button.width;
     out property <length> clear-all-button-height: clear-all-button.height;
+    out property <length> clear-cancel-button-x: clear-cancel-button.absolute-position.x + clear-cancel-button.width / 2;
+    out property <length> clear-cancel-button-y: clear-cancel-button.absolute-position.y + clear-cancel-button.height / 2;
+    out property <length> clear-confirm-button-x: clear-confirm-button.absolute-position.x + clear-confirm-button.width / 2;
+    out property <length> clear-confirm-button-y: clear-confirm-button.absolute-position.y + clear-confirm-button.height / 2;
+    out property <length> clear-confirm-button-width: clear-confirm-button.width;
+    out property <length> clear-confirm-button-height: clear-confirm-button.height;
     out property <length> settings-close-button-x: settings-close-button.absolute-position.x + settings-close-button.width / 2;
     out property <length> settings-close-button-y: settings-close-button.absolute-position.y + settings-close-button.height / 2;
     out property <length> settings-close-button-width: settings-close-button.width;
@@ -210,6 +247,8 @@ export component MainWindow inherits Window {
     out property <string> first-field-text: first-card.field-text;
     out property <length> first-clear-x: first-card.clear-x;
     out property <length> first-clear-y: first-card.clear-y;
+    out property <length> first-undo-clear-x: first-card.undo-clear-x;
+    out property <length> first-undo-clear-y: first-card.undo-clear-y;
     out property <length> scroll-top: content-scroll.absolute-position.y;
     out property <length> theme-button-y: theme-button.absolute-position.y + theme-button.height / 2;
     out property <length> larger-button-y: larger-button.absolute-position.y + larger-button.height / 2;
@@ -217,6 +256,7 @@ export component MainWindow inherits Window {
     out property <length> project-button-y: project-button.absolute-position.y + project-button.height / 2;
 
     VerticalLayout {
+        visible: !root.show-clear-confirmation;
         padding: 12px;
         spacing: 8px;
         Text { text: "模型价格对比"; color: Theme.text; font-size: 20px * Theme.scale; font-weight: 700; }
@@ -224,8 +264,13 @@ export component MainWindow inherits Window {
             spacing: 8px;
             settings-button := ActionButton { text: "设置"; clicked => { root.show-settings = true; root.show-about = false; } }
             about-button := ActionButton { text: "关于"; clicked => { root.show-about = true; root.show-settings = false; } }
-            clear-all-button := ActionButton { text: "全部清空"; clicked => { root.clear-requested(); } }
+            clear-all-button := ActionButton {
+                text: "全部清空";
+                enabled: root.can-clear-all;
+                clicked => { root.clear-requested(); }
+            }
         }
+        if root.clear-feedback != "": CopyText { text: root.clear-feedback; }
         content-scroll := ScrollView {
             viewport-width: self.visible-width;
             mouse-drag-pan-enabled: true;
@@ -241,36 +286,63 @@ export component MainWindow inherits Window {
                         CopyText { text: root.detail; }
                     }
                 }
-                CopyText { text: "已填写模型实时比较 · 空白字段按 0 计算\n" + root.storage-status; }
+                CopyText { text: root.storage-status; }
                 first-card := ModelPanel {
-                    model: root.models[0]; number: 1;
+                    model: root.models[0]; clear-state: root.clear-states[0]; number: 1;
                     edited(field, text) => { root.field-edited(0, field, text); }
                     renamed(text) => { root.name-edited(0, text); }
                     cleared => { root.clear-model-requested(0); }
+                    undo-cleared => { root.undo-clear-model-requested(0); }
                 }
                 for index in [1]: ModelPanel {
-                    model: root.models[index]; number: index + 1;
+                    model: root.models[index]; clear-state: root.clear-states[index]; number: index + 1;
                     edited(field, text) => { root.field-edited(index, field, text); }
                     renamed(text) => { root.name-edited(index, text); }
                     cleared => { root.clear-model-requested(index); }
+                    undo-cleared => { root.undo-clear-model-requested(index); }
                 }
-                Text { text: "价格排名"; color: Theme.text; font-size: 20px * Theme.scale; font-weight: 700; }
+                if root.ranking.length > 0 : Text { text: root.ranking-title; color: Theme.text; font-size: 20px * Theme.scale; font-weight: 700; }
                 for row in root.ranking: Rectangle {
                     border-radius: 8px; background: row.best ? Theme.result-bg : Theme.surface;
                     VerticalLayout {
                         padding: 12px; spacing: 4px;
-                        Text { text: row.place + " · " + row.name; color: row.best ? Theme.accent : Theme.text; font-size: 16px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                        Text { text: row.place == "" ? row.name : row.place + " · " + row.name; color: row.best ? Theme.accent : Theme.text; font-size: 16px * Theme.scale; font-weight: 700; wrap: word-wrap; }
                         Text { text: "价格系数 " + row.coefficient; color: Theme.text; font-size: 14px * Theme.scale; wrap: word-wrap; }
-                        CopyText { text: row.saving; }
+                        if row.saving != "" : CopyText { text: row.saving; }
                     }
                 }
-                CopyText { text: "计算规则\n价格系数 = (输入 + 输出) × (1 − 缓存率) + (缓存读取 + 缓存写入) × 缓存率\n\n缓存率按百分比填写。系数沿用原项目公式，不代表一次真实请求的账单。\n\nBuilt with Slint · slint.dev\nrelay-price-calc-m · 离线计算 · 不申请联网权限"; }
+                CopyText { text: "计算规则\n价格系数 = (输入 + 输出) × (1 − r) + (缓存读取 + 缓存写入) × r\n\nr = 填写的缓存率 / 100。系数沿用原项目公式，不代表一次真实请求的账单。\n\nBuilt with Slint · slint.dev\nrelay-price-calc-m · 离线计算 · 不申请联网权限"; }
+            }
+        }
+    }
+    // The confirmation replaces form controls so taps and keyboard navigation
+    // cannot reach the prices while the destructive action is pending.
+    FocusScope {
+        visible: root.show-clear-confirmation;
+        enabled: root.show-clear-confirmation;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.clear-cancelled(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            background: Theme.background;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 12px;
+                alignment: start;
+                Text { text: "清空全部价格？"; color: Theme.error; font-size: 20px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                CopyText { text: "将清空两组价格输入并取消已有撤销。模型名称和设置保留；此操作无法撤销。"; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    clear-cancel-button := ActionButton { text: "取消"; enabled: root.show-clear-confirmation; clicked => { root.clear-cancelled(); } }
+                    clear-confirm-button := ActionButton { text: "确认清空"; enabled: root.show-clear-confirmation; clicked => { root.clear-confirmed(); } }
+                }
             }
         }
     }
     // Keep each scroll view instantiated so its measurements are available to tests.
     settings-page := Rectangle {
-        visible: root.show-settings;
+        visible: root.show-settings && !root.show-clear-confirmation;
         background: Theme.background;
         VerticalLayout {
             padding: 12px; spacing: 12px;
@@ -303,13 +375,13 @@ export component MainWindow inherits Window {
                     CopyText { text: "字号范围为 12 至 20，默认 14。所有模型卡片、排名和说明会一起缩放，字体继续使用内嵌 Noto Sans CJK SC。"; }
                     Text { text: "离线保存"; color: Theme.text; font-size: 18px * Theme.scale; font-weight: 700; }
                     CopyText { text: root.storage-status; }
-                    CopyText { text: "模型名称、价格输入、主题与字号自动保存在本应用私有目录中，仅在本机使用，不上传服务器。\n\n退出后重新打开可恢复内容；全部清空会重置模型输入。卸载应用或在系统设置中清除应用数据会删除保存内容。\n\n应用不申请联网权限。打开项目主页由系统浏览器处理。"; }
+                    CopyText { text: "模型名称、价格输入、主题与字号自动保存在本应用私有目录中，仅在本机使用，不上传服务器。\n\n退出后重新打开可恢复已保存的输入。清空只影响价格；单组清空后退出前可撤销，全部清空需要确认且不可撤销。卸载应用或在系统设置中清除应用数据会删除保存内容。\n\n应用不申请联网权限。打开项目主页由系统浏览器处理。"; }
                 }
             }
         }
     }
     about-page := Rectangle {
-        visible: root.show-about;
+        visible: root.show-about && !root.show-clear-confirmation;
         background: Theme.background;
         VerticalLayout {
             padding: 12px; spacing: 12px;

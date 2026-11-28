@@ -1,5 +1,5 @@
 //! 表单与展示状态。无 UI 依赖，便于自动测试。
-use crate::calc::{format_coefficient, is_equal, parse_number, rank, saving_percent, Prices};
+use crate::calc::{format_coefficient, is_equal, parse_input, rank, saving_percent, Prices};
 use serde::{Deserialize, Deserializer, Serialize};
 
 pub const MODEL_COUNT: usize = 2;
@@ -51,35 +51,81 @@ impl ModelInput {
         self.values.iter().all(|value| value.trim().is_empty())
     }
 
-    pub fn field_error(&self, index: usize) -> String {
-        let Some(text) = self.values.get(index) else {
-            return "未知字段".into();
-        };
-        match parse_number(text) {
-            Err(_) => "请输入有效数字".into(),
-            Ok(value) if value < 0.0 => "不能是负数".into(),
-            Ok(value) if index == 4 && value > 100.0 => "不能超过 100%".into(),
-            Ok(_) => String::new(),
+    fn field_value(&self, index: usize) -> Result<f64, &'static str> {
+        let text = self.values.get(index).ok_or("未知字段")?;
+        let value = parse_input(text, index == 4).ok_or("请输入有效数字")?;
+        if value < 0.0 {
+            Err("不能是负数")
+        } else if index == 4 && value > 100.0 {
+            Err("不能超过 100%")
+        } else {
+            Ok(value)
         }
     }
 
+    pub fn field_error(&self, index: usize) -> String {
+        self.field_value(index).err().unwrap_or_default().into()
+    }
+
     pub fn coefficient(&self) -> Result<f64, String> {
-        let mut numbers = [0.0; 5];
-        for (index, text) in self.values.iter().enumerate() {
-            let error = self.field_error(index);
-            if !error.is_empty() {
-                return Err(format!("{}：{error}", FIELDS[index]));
+        self.evaluate().coefficient
+    }
+
+    fn evaluate(&self) -> EvaluatedModel {
+        let fields = std::array::from_fn(|index| self.field_value(index));
+        let errors = fields.map(|field| field.err().unwrap_or_default());
+        let blank = self.values.each_ref().map(|value| value.trim().is_empty());
+        let empty = blank.iter().all(|&field| field);
+        let mut needs_rate = false;
+        let mut needs_price = false;
+        let coefficient = if let Some(index) = errors.iter().position(|error| !error.is_empty()) {
+            Err(format!("{}：{}", FIELDS[index], errors[index]))
+        } else {
+            let [input, output, cache_write, cache_read, cache_rate_percent] =
+                fields.map(Result::unwrap);
+            let cache_rate = cache_rate_percent / 100.0;
+            needs_rate = !empty && blank[4];
+            needs_price = !empty
+                && ((cache_rate < 1.0 && (blank[0] || blank[1]))
+                    || (cache_rate > 0.0 && (blank[2] || blank[3])));
+            Prices {
+                input,
+                output,
+                cache_write,
+                cache_read,
+                cache_rate_percent,
             }
-            numbers[index] = parse_number(text)?;
+            .coefficient()
+        };
+        EvaluatedModel {
+            field_errors: errors,
+            coefficient,
+            empty,
+            needs_rate,
+            needs_price,
         }
-        Prices {
-            input: numbers[0],
-            output: numbers[1],
-            cache_write: numbers[2],
-            cache_read: numbers[3],
-            cache_rate_percent: numbers[4],
+    }
+}
+
+pub(crate) struct EvaluatedModel {
+    pub(crate) field_errors: [&'static str; FIELDS.len()],
+    pub(crate) coefficient: Result<f64, String>,
+    empty: bool,
+    needs_rate: bool,
+    needs_price: bool,
+}
+
+impl EvaluatedModel {
+    fn value(&self) -> Option<f64> {
+        if self.empty {
+            None
+        } else {
+            self.coefficient.as_ref().ok().copied()
         }
-        .coefficient()
+    }
+
+    pub(crate) fn is_estimate(&self) -> bool {
+        self.value().is_some() && (self.needs_rate || self.needs_price)
     }
 }
 
@@ -105,13 +151,14 @@ impl Default for FormState {
 pub struct Summary {
     pub headline: String,
     pub detail: String,
-    /// -1=有效模型不足且有错误，0=未填/单条/并列，1..=2=唯一最便宜的模型。
+    /// -1=存在错误，0=未填/单条/暂估/并列，1..=2=唯一最便宜的模型。
     pub winner: i32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RankingEntry {
     pub index: usize,
+    /// 0 表示预览，不参与排名。
     pub place: usize,
     pub coefficient: f64,
     pub is_best: bool,
@@ -166,130 +213,204 @@ impl FormState {
     }
 
     pub fn coefficient_text(&self, index: usize) -> String {
-        self.models
+        let evaluated = self.evaluate();
+        evaluated
+            .coefficient_text
             .get(index)
-            .filter(|model| !model.is_empty())
-            .and_then(|model| model.coefficient().ok())
-            .map(format_coefficient)
+            .cloned()
             .unwrap_or_else(|| "—".into())
     }
 
     pub fn ranking(&self) -> Vec<RankingEntry> {
-        let coefficients = self.models.each_ref().map(|model| {
-            if model.is_empty() {
-                None
-            } else {
-                model.coefficient().ok()
-            }
-        });
-        let ranked = rank(&coefficients);
-        let Some(best) = ranked
-            .iter()
-            .map(|entry| entry.coefficient)
-            .reduce(f64::min)
-        else {
-            return Vec::new();
-        };
-        ranked
-            .iter()
-            .map(|entry| {
-                let is_best = is_equal(entry.coefficient, best);
-                let place = if is_best {
-                    1
-                } else {
-                    1 + ranked
-                        .iter()
-                        .filter(|other| {
-                            other.coefficient < entry.coefficient
-                                && !is_equal(other.coefficient, entry.coefficient)
-                        })
-                        .count()
-                };
-                RankingEntry {
-                    index: entry.index,
-                    place,
-                    coefficient: entry.coefficient,
-                    is_best,
-                    saving_text: if is_best {
-                        "—".into()
-                    } else {
-                        format!(
-                            "最便宜的比它便宜{}",
-                            saving_text(saving_percent(best, entry.coefficient))
-                        )
-                    },
-                }
-            })
-            .collect()
+        self.evaluate().ranking
     }
 
     pub fn summary(&self) -> Summary {
-        let ranked = self.ranking();
-        let errors = self
-            .models
+        self.evaluate().summary
+    }
+
+    pub(crate) fn evaluate(&self) -> FormEvaluation {
+        let models = self.models.each_ref().map(ModelInput::evaluate);
+        let values = models.each_ref().map(EvaluatedModel::value);
+        let mut coefficient_text =
+            values.map(|value| value.map(format_coefficient).unwrap_or_else(|| "—".into()));
+        let comparison = match values {
+            [Some(first), Some(second)] if !models.iter().any(EvaluatedModel::is_estimate) => {
+                Some((first, second))
+            }
+            _ => None,
+        };
+        let ranking: Vec<RankingEntry> = if let Some((first, second)) = comparison {
+            if !is_equal(first, second) && coefficient_text[0] == coefficient_text[1] {
+                coefficient_text = distinguish_coefficients(first, second);
+            }
+            let best = first.min(second);
+            rank(&values)
+                .into_iter()
+                .map(|row| {
+                    let is_best = is_equal(row.coefficient, best);
+                    RankingEntry {
+                        index: row.index,
+                        place: if is_best { 1 } else { 2 },
+                        coefficient: row.coefficient,
+                        is_best,
+                        saving_text: if is_best {
+                            "—".into()
+                        } else {
+                            format!(
+                                "最便宜的比它便宜{}",
+                                saving_text(saving_percent(best, row.coefficient))
+                            )
+                        },
+                    }
+                })
+                .collect()
+        } else {
+            // Valid estimates remain visible, in model order, but never get a place or savings.
+            values
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, value)| {
+                    value.map(|coefficient| RankingEntry {
+                        index,
+                        coefficient,
+                        place: 0,
+                        is_best: false,
+                        saving_text: String::new(),
+                    })
+                })
+                .collect()
+        };
+        let summary = self.summarize(&models, &ranking, comparison);
+        FormEvaluation {
+            #[cfg(feature = "ui")]
+            models,
+            coefficient_text,
+            ranking,
+            summary,
+        }
+    }
+
+    fn summarize(
+        &self,
+        models: &[EvaluatedModel; MODEL_COUNT],
+        ranking: &[RankingEntry],
+        comparison: Option<(f64, f64)>,
+    ) -> Summary {
+        let failures = models
             .iter()
-            .filter(|model| !model.is_empty() && model.coefficient().is_err())
+            .filter(|model| model.coefficient.is_err())
             .count();
-        let mut summary = if ranked.len() < 2 {
-            Summary {
-                headline: if errors > 0 {
-                    "请先修正标红的数值".into()
+        if failures > 0 {
+            let field_errors = models
+                .iter()
+                .any(|model| model.field_errors.iter().any(|error| !error.is_empty()));
+            let overflows = models
+                .iter()
+                .enumerate()
+                .filter(|(_, model)| {
+                    model.coefficient.is_err() && model.field_errors.iter().all(|e| e.is_empty())
+                })
+                .map(|(index, _)| self.model_name(index))
+                .collect::<Vec<_>>();
+            let mut detail = format!("有 {failures} 个模型数值有误，未参与比较");
+            if !overflows.is_empty() {
+                detail.push_str(&format!(" · {}：数值过大，无法计算", overflows.join("、")));
+            }
+            return Summary {
+                headline: if field_errors {
+                    "请先修正标红的数值"
                 } else {
-                    "至少填写两个模型才能比较".into()
-                },
-                detail: ranked.first().map_or_else(
-                    || "填写数值后实时计算，空白字段按 0".into(),
-                    |entry| {
-                        format!(
-                            "已填写{}，再填写一个模型即可比较",
-                            self.model_name(entry.index)
-                        )
-                    },
+                    "数值过大，无法计算"
+                }
+                .into(),
+                detail,
+                winner: -1,
+            };
+        }
+        if let Some((first, second)) = comparison {
+            if is_equal(first, second) {
+                return Summary {
+                    headline: "参与比较的模型一样贵".into(),
+                    detail: if first == second {
+                        "价格系数相同"
+                    } else {
+                        "差值在比较容差内，视为并列"
+                    }
+                    .into(),
+                    winner: 0,
+                };
+            }
+            let index = ranking[0].index;
+            return Summary {
+                headline: format!("{} 最便宜", self.model_name(index)),
+                detail: format!(
+                    "便宜{} · 以较贵模型为基准",
+                    saving_text(saving_percent(first.min(second), first.max(second)))
                 ),
-                winner: if errors > 0 { -1 } else { 0 },
+                winner: (index + 1) as i32,
+            };
+        }
+        let missing = match (
+            models.iter().any(|model| model.needs_rate),
+            models.iter().any(|model| model.needs_price),
+        ) {
+            (true, true) => "请补齐缓存率和参与计算的单价（免费请填 0）",
+            (true, false) => "请补齐缓存率",
+            (false, true) => "请补齐参与计算的单价（免费请填 0）",
+            (false, false) => "",
+        };
+        if ranking.len() == MODEL_COUNT {
+            Summary {
+                headline: "价格系数暂估，暂不比较".into(),
+                detail: format!("空白暂按 0 计算 · {missing}"),
+                winner: 0,
             }
         } else {
-            let cheapest: Vec<_> = ranked.iter().filter(|entry| entry.is_best).collect();
-            if cheapest.len() == ranked.len() {
-                Summary {
-                    headline: "参与比较的模型一样贵".into(),
-                    detail: "价格系数相同".into(),
-                    winner: 0,
+            let detail = if let Some(entry) = ranking.first() {
+                let name = self.model_name(entry.index);
+                if models[entry.index].is_estimate() {
+                    format!("{name}：空白暂按 0 计算 · {missing}")
+                } else {
+                    format!("已填写{name}，再填写一个模型即可比较")
                 }
             } else {
-                let names: Vec<_> = cheapest
-                    .iter()
-                    .map(|entry| self.model_name(entry.index))
-                    .collect();
-                let best = ranked
-                    .iter()
-                    .map(|entry| entry.coefficient)
-                    .reduce(f64::min)
-                    .unwrap();
-                let dear = ranked
-                    .iter()
-                    .map(|entry| entry.coefficient)
-                    .reduce(f64::max)
-                    .unwrap();
-                Summary {
-                    headline: format!("{} 最便宜", names.join("、")),
-                    detail: format!(
-                        "便宜{} · 以较贵模型为基准",
-                        saving_text(saving_percent(best, dear))
-                    ),
-                    winner: if cheapest.len() == 1 {
-                        (cheapest[0].index + 1) as i32
-                    } else {
-                        0
-                    },
-                }
+                "填写价格和缓存率，实时预览价格系数".into()
+            };
+            Summary {
+                headline: "至少填写两个模型才能比较".into(),
+                detail,
+                winner: 0,
             }
-        };
-        if errors > 0 {
-            summary
-                .detail
-                .push_str(&format!(" · 有 {errors} 个模型数值有误，未参与比较"));
         }
-        summary
     }
+}
+
+pub(crate) struct FormEvaluation {
+    #[cfg(feature = "ui")]
+    pub(crate) models: [EvaluatedModel; MODEL_COUNT],
+    pub(crate) coefficient_text: [String; MODEL_COUNT],
+    pub(crate) ranking: Vec<RankingEntry>,
+    pub(crate) summary: Summary,
+}
+
+fn distinguish_coefficients(first: f64, second: f64) -> [String; MODEL_COUNT] {
+    if [first, second]
+        .into_iter()
+        .all(|x| (1e-4..1e15).contains(&x))
+    {
+        for digits in 5..=8 {
+            let pair = [first, second].map(|x| {
+                format!("{x:.digits$}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_owned()
+            });
+            if pair[0] != pair[1] {
+                return pair;
+            }
+        }
+    }
+    // Shortest round-trippable scientific notation also handles extreme values.
+    [first, second].map(|x| format!("{x:e}"))
 }

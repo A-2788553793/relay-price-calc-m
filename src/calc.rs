@@ -108,30 +108,37 @@ pub fn saving_percent(cheap: f64, dear: f64) -> f64 {
     }
 }
 
-/// 与原项目一致：空白按 0；支持全角数字、句号和末尾的百分号。
+/// 空白按 0，兼容全角数字、句号和单个百分号后缀。
 pub fn parse_number(text: &str) -> Result<f64, String> {
-    let normalized: String = text
-        .trim()
+    parse_input(text, true).ok_or_else(|| format!("“{}”不是有效数字", text.trim()))
+}
+
+pub(crate) fn parse_input(text: &str, allow_percent: bool) -> Option<f64> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Some(0.0);
+    }
+    let number = if allow_percent {
+        text.strip_suffix(['%', '％']).map_or(text, str::trim_end)
+    } else {
+        text
+    };
+    if number.is_ascii() {
+        return number.parse::<f64>().ok().filter(|v| v.is_finite());
+    }
+    let normalized: String = number
         .chars()
         .map(|c| match c {
             '０'..='９' => char::from_u32(c as u32 - '０' as u32 + '0' as u32).unwrap(),
             '．' | '。' => '.',
-            '％' => '%',
             _ => c,
         })
         .collect();
-    let s = normalized.trim_end_matches('%').trim();
-    if s.is_empty() {
-        return Ok(0.0);
-    }
-    s.parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| format!("“{}”不是有效数字", text.trim()))
+    normalized.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 pub fn format_coefficient(value: f64) -> String {
-    if value != 0.0 && value.abs() < 1e-4 {
+    if value != 0.0 && !(1e-4..1e15).contains(&value.abs()) {
         return format!("{value:.3e}");
     }
     let text = format!("{value:.4}");
