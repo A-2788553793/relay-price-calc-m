@@ -267,6 +267,43 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
     window.hide().unwrap();
 }
 
+#[test]
+fn about_reads_refresh_diagnostics_only_when_enabled() {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
+    let window = create_window().unwrap();
+    window.show().unwrap();
+    let weak = window.as_weak();
+    let reads = Rc::new(Cell::new(0));
+    let observed = reads.clone();
+    window.on_read_refresh_diagnostics(move || {
+        observed.set(observed.get() + 1);
+        weak.upgrade().unwrap().set_refresh_diagnostics(
+            format!(
+                "上次请求：120.00 Hz\n当前模式：1080 × 2400 @ 60.00 Hz\n第 {} 次读取",
+                observed.get()
+            )
+            .into(),
+        );
+    });
+    window.set_show_about(true);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(reads.get(), 0);
+    window.set_show_about(false);
+    slint::platform::update_timers_and_animations();
+    window.set_show_refresh_diagnostics(true);
+    for expected in 1..=2 {
+        window.set_show_about(true);
+        snapshot(&adapter, "about-refresh-diagnostics", 390, 844);
+        assert_eq!(reads.get(), expected);
+        assert!(window.get_refresh_diagnostics().contains("60.00 Hz"));
+        window.set_show_about(false);
+        slint::platform::update_timers_and_animations();
+        assert_eq!(reads.get(), expected);
+    }
+    window.hide().unwrap();
+}
+
 fn key(adapter: &MinimalSoftwareWindow, text: &str) {
     adapter.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
     adapter.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
