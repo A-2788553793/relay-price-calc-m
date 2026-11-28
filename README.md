@@ -28,7 +28,7 @@
 
 ## 下载与运行
 
-- **直接使用**：前往 [GitHub Releases](https://github.com/A-2788553793/relay-price-calc-m/releases) 下载 `v0.2.2` 的 APK 安装包，在 Android 8.0+ (arm64) 设备上直接安装即可。
+- **直接使用**：前往 [GitHub Releases](https://github.com/A-2788553793/relay-price-calc-m/releases) 下载 `v0.2.3` 的 APK 安装包，在 Android 8.0+ (arm64) 设备上直接安装即可。
 - **自定义构建**：通过 GitHub Actions 自动化触发云端构建（参考 [GitHub Actions Android APK](https://github.com/A-2788553793/relay-price-calc-m/actions)）。
 
 > **提醒**：CI 产生的测试签名安装包，每次构建后通常无法覆盖安装旧版本，需先卸载旧版再安装（**卸载将清除本地配置**）。
