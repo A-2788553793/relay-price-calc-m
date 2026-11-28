@@ -1,4 +1,4 @@
-import { LineEdit, ScrollView, AboutSlint, Palette } from "std-widgets.slint";
+import { LineEdit, AboutSlint, Palette } from "std-widgets.slint";
 import "../assets/fonts/NotoSansCJKsc-Regular.otf";
 
 export global Theme {
@@ -58,6 +58,27 @@ component CopyText inherits Text {
     font-size: 12px * Theme.scale;
     wrap: word-wrap;
     vertical-stretch: 0;
+}
+
+// Keep the entire viewport available to Slint's normal drag and inertia.
+// The phone UI scrolls by swiping directly, with no scrollbar.
+component VerticalScroll inherits Rectangle {
+    out property <length> viewport-y: flick.viewport-y;
+    out property <length> viewport-height: flick.viewport-height;
+    out property <length> visible-height: flick.height;
+
+    min-width: 50px;
+    min-height: 50px;
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+
+    flick := Flickable {
+        width: parent.width;
+        height: parent.height;
+        viewport-width: self.width;
+        interactive: true;
+        @children
+    }
 }
 
 // Slint 1.14 validates Android IME whole-field replacements as insertions in
@@ -256,7 +277,7 @@ export component MainWindow inherits Window {
     out property <length> project-button-y: project-button.absolute-position.y + project-button.height / 2;
 
     VerticalLayout {
-        visible: !root.show-clear-confirmation;
+        visible: !root.show-clear-confirmation && !root.show-settings && !root.show-about;
         padding: 12px;
         spacing: 8px;
         Text { text: "模型价格对比"; color: Theme.text; font-size: 20px * Theme.scale; font-weight: 700; }
@@ -271,9 +292,7 @@ export component MainWindow inherits Window {
             }
         }
         if root.clear-feedback != "": CopyText { text: root.clear-feedback; }
-        content-scroll := ScrollView {
-            viewport-width: self.visible-width;
-            mouse-drag-pan-enabled: true;
+        content-scroll := VerticalScroll {
             VerticalLayout {
                 spacing: 12px;
                 padding-right: 4px;
@@ -350,9 +369,7 @@ export component MainWindow inherits Window {
                 Text { text: "设置"; color: Theme.text; font-size: 22px * Theme.scale; font-weight: 700; }
                 settings-close-button := ActionButton { text: "关闭"; clicked => { root.show-settings = false; } }
             }
-            settings-scroll := ScrollView {
-                viewport-width: self.visible-width;
-                mouse-drag-pan-enabled: true;
+            settings-scroll := VerticalScroll {
                 VerticalLayout {
                     alignment: start; padding-right: 4px; spacing: 16px;
                     Text { text: "外观"; color: Theme.text; font-size: 18px * Theme.scale; font-weight: 700; }
@@ -389,9 +406,7 @@ export component MainWindow inherits Window {
                 Text { text: "关于"; color: Theme.text; font-size: 22px * Theme.scale; font-weight: 700; }
                 about-close-button := ActionButton { text: "关闭"; clicked => { root.show-about = false; } }
             }
-            about-scroll := ScrollView {
-                viewport-width: self.visible-width;
-                mouse-drag-pan-enabled: true;
+            about-scroll := VerticalScroll {
                 VerticalLayout {
                     alignment: start; padding-right: 4px; spacing: 16px;
                     Text { text: "relay-price-calc-m 0.2.3\nRust + Slint · Android 版"; color: Theme.text; font-size: 18px * Theme.scale; font-weight: 700; wrap: word-wrap; }

@@ -1718,8 +1718,6 @@ dependencies = [
 [[package]]
 name = "i-slint-core"
 version = "1.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc140f1218cfc4451b9e8753306c42afbcaf0386cc888e53664c1a5f5330ae19"
 dependencies = [
  "auto_enums",
  "bitflags 2.13.2",

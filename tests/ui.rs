@@ -12,7 +12,7 @@ use slint::{
     },
     ComponentHandle, Model, PhysicalSize, Rgb8Pixel,
 };
-use std::{cell::Cell, fs, io::Write, rc::Rc};
+use std::{cell::Cell, fs, io::Write, rc::Rc, time::Duration};
 
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {
@@ -128,6 +128,143 @@ fn drag(adapter: &MinimalSoftwareWindow, x: f32, from_y: f32, to_y: f32) {
         position: slint::LogicalPosition::new(x, to_y),
         button: PointerEventButton::Left,
     });
+}
+
+#[test]
+fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
+    struct TimedHeadless(Rc<MinimalSoftwareWindow>, Rc<Cell<u64>>);
+    impl Platform for TimedHeadless {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+        fn duration_since_start(&self) -> Duration {
+            Duration::from_millis(self.1.get())
+        }
+    }
+
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let time = Rc::new(Cell::new(0));
+    slint::platform::set_platform(Box::new(TimedHeadless(adapter.clone(), time.clone()))).unwrap();
+    let step_time = |ms| {
+        time.set(time.get() + ms);
+        slint::platform::update_timers_and_animations();
+    };
+    let window = create_window().unwrap();
+    window.show().unwrap();
+    snapshot(&adapter, "edge-scroll-start", 390, 844);
+    let pos = |y| slint::LogicalPosition::new(376.0, y);
+    adapter.dispatch_event(WindowEvent::PointerPressed {
+        position: pos(600.0),
+        button: PointerEventButton::Left,
+    });
+    for (y, expected) in [(588.0, -12.0), (576.0, -24.0), (564.0, -36.0)] {
+        step_time(30);
+        adapter.dispatch_event(WindowEvent::PointerMoved { position: pos(y) });
+        assert!(
+            (window.get_content_offset() - expected).abs() < 1.0,
+            "the right-edge drag must follow the pointer one-to-one: {} vs {expected}",
+            window.get_content_offset()
+        );
+    }
+    adapter.dispatch_event(WindowEvent::PointerReleased {
+        position: pos(564.0),
+        button: PointerEventButton::Left,
+    });
+    // 36 px of drag over 90 ms plus 350 ms of coasting at the projected speed.
+    const EXPECTED_STOP: f32 = -176.0;
+    let mut previous = window.get_content_offset();
+    let min_offset = window.get_content_visible_height() - window.get_content_height();
+    assert!(
+        min_offset < EXPECTED_STOP - 1.0,
+        "test swipe must not hit the bottom"
+    );
+    for _ in 0..6 {
+        step_time(50);
+        let current = window.get_content_offset();
+        assert!(current >= min_offset - 1.0);
+        assert!(
+            current <= previous + 0.01,
+            "inertia must not reverse direction"
+        );
+        previous = current;
+    }
+    assert!(
+        previous > EXPECTED_STOP + 1.0,
+        "the viewport must still be coasting at 300 ms: {previous}"
+    );
+    step_time(60);
+    let previous = window.get_content_offset();
+    assert!(
+        (previous - EXPECTED_STOP).abs() < 1.0,
+        "a quick swipe must coast the full tuned distance: {previous} vs {EXPECTED_STOP}"
+    );
+
+    // A diagonal swipe may move vertically, but must never shift sideways.
+    let clear_x = window.get_first_clear_x();
+    let position = slint::LogicalPosition::new(220.0, 500.0);
+    adapter.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    step_time(60);
+    let position = slint::LogicalPosition::new(160.0, 590.0);
+    adapter.dispatch_event(WindowEvent::PointerMoved { position });
+    assert!(window.get_content_offset() > previous + 80.0);
+    assert!((window.get_first_clear_x() - clear_x).abs() < 0.01);
+    adapter.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+    step_time(400);
+    assert!(
+        window.get_content_offset().abs() < 1.0,
+        "inertia clamps at the top"
+    );
+
+    let wheel = |delta_y| {
+        adapter.dispatch_event(WindowEvent::PointerScrolled {
+            position: pos(230.0),
+            delta_x: 0.0,
+            delta_y,
+        });
+        step_time(16);
+    };
+    wheel(-160.0);
+    let main_offset = window.get_content_offset();
+    assert!((main_offset + 160.0).abs() < 1.0);
+    let swipe_page = || {
+        adapter.dispatch_event(WindowEvent::PointerPressed {
+            position: pos(260.0),
+            button: PointerEventButton::Left,
+        });
+        step_time(60);
+        adapter.dispatch_event(WindowEvent::PointerMoved {
+            position: pos(160.0),
+        });
+        adapter.dispatch_event(WindowEvent::PointerReleased {
+            position: pos(160.0),
+            button: PointerEventButton::Left,
+        });
+        step_time(400);
+    };
+    // A shorter viewport makes both secondary pages scrollable.
+    snapshot(&adapter, "edge-scroll-short", 390, 360);
+    window.set_show_settings(true);
+    snapshot(&adapter, "edge-scroll-settings", 390, 360);
+    swipe_page();
+    assert!(window.get_settings_offset() < -1.0);
+    window.set_show_settings(false);
+    window.set_show_about(true);
+    snapshot(&adapter, "edge-scroll-about", 390, 360);
+    swipe_page();
+    assert!(window.get_about_offset() < -1.0);
+    window.set_show_about(false);
+    snapshot(&adapter, "edge-scroll-return", 390, 360);
+    assert!((window.get_content_offset() - main_offset).abs() < 1.0);
+    wheel(-10_000.0);
+    let bottom = window.get_content_visible_height() - window.get_content_height();
+    assert!((window.get_content_offset() - bottom).abs() < 1.0);
+    window.hide().unwrap();
 }
 
 fn key(adapter: &MinimalSoftwareWindow, text: &str) {
