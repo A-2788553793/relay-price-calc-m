@@ -11,12 +11,13 @@
 ### 版本改动要点
 - 对比组数由 4 组调整为 2 组（`MODEL_COUNT = 2`），主界面仅渲染「模型 1」「模型 2」，「关于」页版本号更新为 `0.2.2`。
 - **旧配置向下兼容**：读取既有 4 模型 `config.json` 时，保留前两组的名称、原始输入及外观设置；加载过程不改写磁盘原文件，待下次编辑时再按双模型格式写回。
+- **Android 小数点输入修复（`d4be972`）**：针对 Slint 1.14 Android `NativeActivity` 整段 `CommitComposition` 在 `decimal` 模式下误拒小数点后数字的问题，Android 端 `PriceRow` 改用普通文本键盘（`InputType.text`），保留 Rust 模型侧完整数值校验，并新增合成 Android IME 回归用例。
 
-### 本地自动化回归（80 项 Rust 测试全过）
+### 本地自动化回归（81 项 Rust 测试全过）
 | 检查项 | 结果 | 覆盖重点 |
 | :--- | :--- | :--- |
 | `cargo test --locked --features ui --test core` | **62 通过** | `6.84` 基准公式、缓存率边界、全角 / 空白 / 溢出、`1e-12` 判等与微价差、两模型互胜 / 并列、第 3 / 4 组越界操作隔离 |
-| `cargo test --locked --features ui --test storage --test ui --test ui_storage` | **18 通过** | 原子写入（`0o600`）、坏配置自动备份、未知 schema 防覆盖、真实键入后清屏同步、主题与字号缩放、窄屏拖动 |
+| `cargo test --locked --features ui --test storage --test ui --test ui_storage` | **19 通过** | 原子写入（`0o600`）、坏配置自动备份、未知 schema 防覆盖、真实键入后清屏同步、Android IME 整段替换小数输入与校验、主题与字号缩放、窄屏拖动 |
 | 格式 / Lint / 资源校验 | **全过** | `cargo fmt --all -- --check`、严格 Clippy（`--locked --all-targets --features ui -- -D warnings`）、diff 空白检查、`check-font.py`（329 个源字面量 cmap 覆盖与字体 / OFL SHA256） |
 
 ### 云端 CI 与发布复验
