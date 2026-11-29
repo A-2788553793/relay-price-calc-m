@@ -422,6 +422,94 @@ fn taps_and_vertical_swipes_dismiss_editing_without_eating_input() {
 }
 
 #[test]
+fn tapped_buttons_show_no_focus_ring_but_keyboard_focus_does() {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
+    let window = create_window().unwrap();
+    window.show().unwrap();
+    snapshot(&adapter, "focus-ring-start", 390, 844);
+    let has_prices = || window.get_clear_states().row_data(0).unwrap().has_prices;
+
+    click(&adapter, 120.0, window.get_first_field_y());
+    key(&adapter, "3");
+    assert!(has_prices());
+    click(
+        &adapter,
+        window.get_first_clear_x(),
+        window.get_first_clear_y(),
+    );
+    assert!(
+        !has_prices(),
+        "the tap clears the group and disables its button"
+    );
+    assert!(
+        !window.get_first_clear_focus_ring(),
+        "a tapped, now-disabled button keeps no focus ring"
+    );
+    window.invoke_undo_clear_model_requested(0);
+    assert!(has_prices());
+    assert!(
+        !window.get_first_clear_focus_ring(),
+        "re-enabling the button does not bring back a stale ring"
+    );
+
+    let mut reached = false;
+    for _ in 0..40 {
+        key(&adapter, "\t");
+        if window.get_first_clear_focus_ring() {
+            reached = true;
+            break;
+        }
+    }
+    assert!(reached, "tab navigation still shows the focus ring");
+    window.hide().unwrap();
+}
+
+#[test]
+fn soft_keyboard_resize_keeps_the_focused_editor_visible_and_editable() {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
+    let window = create_window().unwrap();
+    window.show().unwrap();
+    snapshot(&adapter, "reveal-start", 390, 844);
+    let focused = || WindowInner::from_pub(window.window()).text_input_focused();
+    let field_visible = || {
+        let y = window.get_first_field_y();
+        let top = window.get_scroll_top();
+        y - 20.0 >= top && y + 20.0 <= top + window.get_content_visible_height()
+    };
+
+    click(&adapter, 120.0, window.get_first_field_y());
+    assert!(focused());
+    assert!(field_visible());
+    assert!(
+        (window.get_content_offset()).abs() < 0.01,
+        "a visible field does not scroll"
+    );
+
+    // The keyboard takes the lower part of the window: the field would sit below it.
+    let height = (window.get_first_field_y() - 40.0).max(320.0);
+    assert!(
+        window.get_first_field_y() + 20.0 > height,
+        "test resize must hide the field"
+    );
+    snapshot(&adapter, "reveal-keyboard", 390, height as u32);
+    assert!(
+        field_visible(),
+        "the form scrolls the focused field above the keyboard"
+    );
+    assert!(window.get_content_offset() < -1.0);
+    key(&adapter, "5");
+    assert!(focused(), "typing keeps focus and the keyboard open");
+    assert_eq!(window.get_first_field_text(), "5");
+
+    // Hiding the keyboard leaves the form where it is and the editor focused.
+    snapshot(&adapter, "reveal-restored", 390, 844);
+    assert!(focused() && field_visible());
+    window.hide().unwrap();
+}
+
+#[test]
 fn android_ime_replacements_keep_decimal_input_and_validation() {
     let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();

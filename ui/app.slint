@@ -37,6 +37,12 @@ component ActionButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <ButtonKind> kind: ButtonKind.neutral;
     callback clicked();
+    // Touch taps still move focus here (that closes the soft keyboard), but only
+    // keyboard navigation shows the ring. A disabled FocusScope ignores FocusOut,
+    // so `has-focus` can stay stale after a tap disables the button.
+    out property <bool> focus-ring: focus.has-focus && root.keyboard-focus && root.enabled;
+    property <bool> keyboard-focus;
+    changed enabled => { if !self.enabled { self.keyboard-focus = false; } }
     property <color> fill: root.kind == ButtonKind.primary ? Theme.accent
         : root.kind == ButtonKind.destructive ? Theme.error
         : root.kind == ButtonKind.tonal ? Theme.accent-soft
@@ -51,8 +57,8 @@ component ActionButton inherits Rectangle {
     vertical-stretch: 0;
     // Dim with alpha instead of `opacity`: an opacity layer shifts absolute-position.
     background: root.enabled ? root.fill : root.fill.with-alpha(0.5);
-    border-width: focus.has-focus ? 2px : (root.kind == ButtonKind.neutral || root.kind == ButtonKind.danger ? 1px : 0px);
-    border-color: focus.has-focus ? Theme.accent : Theme.border;
+    border-width: root.focus-ring ? 2px : (root.kind == ButtonKind.neutral || root.kind == ButtonKind.danger ? 1px : 0px);
+    border-color: root.focus-ring ? Theme.accent : Theme.border;
     border-radius: 10px;
     accessible-role: button;
     accessible-label: root.text;
@@ -74,6 +80,8 @@ component ActionButton inherits Rectangle {
     focus := FocusScope {
         x: 0px; width: 0px; // Match the official Button: do not intercept pointer clicks.
         enabled: root.enabled;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.keyboard-focus = false; }
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { root.clicked(); return accept; }
             return reject;
@@ -87,10 +95,11 @@ component ToggleRow inherits Rectangle {
     in property <string> detail;
     in property <bool> checked;
     callback toggled();
+    property <bool> keyboard-focus;
     min-height: max(56px, 56px * Theme.scale);
     vertical-stretch: 0;
     border-radius: 12px;
-    border-width: focus.has-focus ? 2px : 0px;
+    border-width: focus.has-focus && root.keyboard-focus ? 2px : 0px;
     border-color: Theme.accent;
     background: touch.pressed ? Theme.pressed : transparent;
     accessible-role: checkbox;
@@ -132,6 +141,8 @@ component ToggleRow inherits Rectangle {
     touch := TouchArea { clicked => { focus.focus(); root.toggled(); } }
     focus := FocusScope {
         x: 0px; width: 0px;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.keyboard-focus = false; }
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { root.toggled(); return accept; }
             return reject;
@@ -188,6 +199,35 @@ component Badge inherits Rectangle {
     Text { text: root.text; color: root.strong ? Theme.on-accent : Theme.accent; font-size: 14px * Theme.scale; horizontal-alignment: center; vertical-alignment: center; }
 }
 
+// Android shrinks the window above the soft keyboard (adjustResize), but Slint
+// does not scroll the focused editor back into view. Slint also drops focus from
+// an editor clipped out of its Flickable on the next key press, which hides the
+// keyboard. Editors therefore report where they are and the form scrolls to them.
+global FocusedEditor {
+    // Bumped by the form when its visible height changes: the focused editor reports.
+    in-out property <int> request;
+    // Bumped by the focused editor after writing its absolute top and bottom.
+    in-out property <int> revision;
+    in-out property <length> top;
+    in-out property <length> bottom;
+}
+
+component RevealWhenEditing {
+    in property <bool> editing;
+    in property <length> top;
+    in property <length> bottom;
+    width: 0px;
+    height: 0px;
+    property <int> request: FocusedEditor.request;
+    changed editing => { if root.editing { root.report(); } }
+    changed request => { if root.editing { root.report(); } }
+    function report() {
+        FocusedEditor.top = root.top;
+        FocusedEditor.bottom = root.bottom;
+        FocusedEditor.revision += 1;
+    }
+}
+
 // Keep the entire viewport available to Slint's normal drag and inertia.
 // The phone UI scrolls by swiping directly, with no scrollbar.
 component VerticalScroll inherits Rectangle {
@@ -196,6 +236,20 @@ component VerticalScroll inherits Rectangle {
     out property <length> visible-height: flick.height;
     in property <bool> dismiss-input: false;
     callback dismiss-editing();
+
+    // Scroll the least distance that shows window-absolute `top`..`bottom` with a
+    // margin. Setting viewport-y directly does not emit `flicked`, so it never
+    // dismisses the editor it reveals.
+    public function ensure-visible(top: length, bottom: length) {
+        let margin = 16px;
+        let min-y = min(0px, flick.height - flick.viewport-height);
+        let view-top = root.absolute-position.y;
+        let view-bottom = view-top + flick.height;
+        let target = bottom + margin > view-bottom ? flick.viewport-y - (bottom + margin - view-bottom)
+            : top - margin < view-top ? flick.viewport-y + (view-top - (top - margin))
+            : flick.viewport-y;
+        flick.viewport-y = max(min-y, min(0px, target));
+    }
 
     min-width: 50px;
     min-height: 50px;
@@ -245,6 +299,11 @@ component PriceRow inherits VerticalLayout {
         // Fluent LineEdit ignores taps on its inner padding; in a two-column
         // grid that edge is a large share of the box, so forward it to the editor.
         TouchArea { clicked => { input.focus(); } }
+        RevealWhenEditing {
+            editing: input.has-focus;
+            top: input.absolute-position.y;
+            bottom: input.absolute-position.y + input.height;
+        }
         // Fluent LineEdit already supplies a border and focus indicator.
         input := LineEdit {
             width: parent.width;
@@ -270,6 +329,7 @@ component ModelPanel inherits Rectangle {
     out property <string> field-text: first-field.input-text;
     out property <length> clear-x: clear-button.absolute-position.x + clear-button.width / 2;
     out property <length> clear-y: clear-button.absolute-position.y + clear-button.height / 2;
+    out property <bool> clear-focus-ring: clear-button.focus-ring;
     out property <length> undo-clear-x: undo-clear-button.absolute-position.x + undo-clear-button.width / 2;
     out property <length> undo-clear-y: undo-clear-button.absolute-position.y + undo-clear-button.height / 2;
     callback edited(int, string);
@@ -280,6 +340,11 @@ component ModelPanel inherits Rectangle {
     border-color: root.model.best ? Theme.accent : Theme.border;
     border-width: root.model.best ? 2px : 1px;
     border-radius: 16px;
+    RevealWhenEditing {
+        editing: name-input.has-focus;
+        top: name-input.absolute-position.y;
+        bottom: name-input.absolute-position.y + name-input.height;
+    }
     VerticalLayout {
         padding: 14px;
         spacing: 10px;
@@ -475,6 +540,7 @@ export component MainWindow inherits Window {
     out property <string> first-field-text: first-card.field-text;
     out property <length> first-clear-x: first-card.clear-x;
     out property <length> first-clear-y: first-card.clear-y;
+    out property <bool> first-clear-focus-ring: first-card.clear-focus-ring;
     out property <length> first-undo-clear-x: first-card.undo-clear-x;
     out property <length> first-undo-clear-y: first-card.undo-clear-y;
     out property <length> scroll-top: content-scroll.absolute-position.y;
@@ -482,6 +548,12 @@ export component MainWindow inherits Window {
     out property <length> larger-button-y: larger-button.absolute-position.y + larger-button.height / 2;
     out property <length> larger-button-x: larger-button.absolute-position.x + larger-button.width / 2;
     out property <length> project-button-y: project-button.absolute-position.y + project-button.height / 2;
+
+    // The soft keyboard shrinks the form: ask the focused editor where it is,
+    // then scroll it back into view (also when an editor gains focus).
+    changed content-visible-height => { FocusedEditor.request += 1; }
+    property <int> editor-revision: FocusedEditor.revision;
+    changed editor-revision => { content-scroll.ensure-visible(FocusedEditor.top, FocusedEditor.bottom); }
 
     // Clear text focus on window chrome/gaps, without adding a tab stop.
     dismissed-focus := FocusScope {
