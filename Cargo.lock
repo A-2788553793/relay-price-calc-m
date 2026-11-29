@@ -1593,8 +1593,6 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 [[package]]
 name = "i-slint-backend-android-activity"
 version = "1.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38c42a78b1ace78c7fa4ba42de61ba85799342c0b8c62adca33f3132dab427c6"
 dependencies = [
  "android-activity 0.5.2",
  "android-activity 0.6.1",

@@ -36,9 +36,10 @@ slint = { version = "=1.14.1", optional = true, default-features = false, featur
 [build-dependencies]
 slint-build = { version = "=1.14.1", optional = true }
 
-# Keep the touch-scroll tuning reproducible without editing the Cargo cache.
+# Keep the Android frame pacing and touch-scroll tuning reproducible.
 [patch.crates-io]
 i-slint-core = { path = "vendor/i-slint-core-1.14.1" }
+i-slint-backend-android-activity = { path = "vendor/i-slint-backend-android-activity-1.14.1" }
 
 [profile.release]
 opt-level = "s"
