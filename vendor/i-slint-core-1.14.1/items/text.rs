@@ -1204,7 +1204,16 @@ impl Item for TextInput {
         size: LogicalSize,
     ) -> RenderingResult {
         crate::properties::evaluate_no_tracking(|| {
-            if self.has_focus() && self.text() != *backend.window().last_ime_text.borrow() {
+            // relay-price-calc-m: also update when the editor moved in the window (e.g. the
+            // form scrolled it above the soft keyboard); otherwise the Android cursor
+            // handle stays at the old position.
+            let moved = || {
+                backend.window().last_ime_origin.get()
+                    != Some(self_rc.map_to_window(self_rc.geometry().origin))
+            };
+            if self.has_focus()
+                && (self.text() != *backend.window().last_ime_text.borrow() || moved())
+            {
                 let window_adapter = &backend.window().window_adapter();
                 if let Some(w) = window_adapter.internal(crate::InternalToken) {
                     w.input_method_request(InputMethodRequest::Update(
@@ -1692,6 +1701,7 @@ impl TextInput {
             self.cursor_rect_for_byte_offset(cursor_position, window_adapter, self_rc);
         let geometry = self_rc.geometry();
         let origin = self_rc.map_to_window(geometry.origin);
+        WindowInner::from_pub(window_adapter.window()).last_ime_origin.set(Some(origin));
         let origin_vector = origin.to_vector();
         let cursor_rect_origin =
             crate::api::LogicalPosition::from_euclid(cursor_relative.origin + origin_vector);

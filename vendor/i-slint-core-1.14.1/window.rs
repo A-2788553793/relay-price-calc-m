@@ -453,6 +453,9 @@ pub struct WindowInner {
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
     /// The last text that was sent to the input method
     pub(crate) last_ime_text: RefCell<SharedString>,
+    /// relay-price-calc-m: window position of the TextInput last sent to the input
+    /// method, so a scrolled editor re-sends its cursor (Android handle) position.
+    pub(crate) last_ime_origin: Cell<Option<LogicalPoint>>,
     /// Don't let ComponentContainers's instantiation change the focus.
     /// This is a workaround for a recursion when instantiating ComponentContainer because the
     /// init code for the component might have code that sets the focus, but we don't want that
@@ -522,6 +525,7 @@ impl WindowInner {
             minimized: Cell::new(false),
             focus_item: Default::default(),
             last_ime_text: Default::default(),
+            last_ime_origin: Default::default(),
             cursor_blinker: Default::default(),
             active_popups: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
