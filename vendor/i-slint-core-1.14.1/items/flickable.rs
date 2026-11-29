@@ -475,8 +475,8 @@ impl FlickableData {
             {
                 let speed = dist / (millis as f32);
 
-                // relay-price-calc-m: coast farther without changing the initial easing slope.
-                let duration = 350;
+                // relay-price-calc-m: share the 750 ms coast between projection and easing.
+                let duration = 750;
                 let final_pos = ensure_in_bound(
                     flick,
                     (inner.pressed_viewport_pos.cast() + dist + speed * (duration as f32)).cast(),

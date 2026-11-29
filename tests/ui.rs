@@ -158,7 +158,7 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
         button: PointerEventButton::Left,
     });
     for (y, expected) in [(588.0, -12.0), (576.0, -24.0), (564.0, -36.0)] {
-        step_time(30);
+        step_time(80);
         adapter.dispatch_event(WindowEvent::PointerMoved { position: pos(y) });
         assert!(
             (window.get_content_offset() - expected).abs() < 1.0,
@@ -170,8 +170,8 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
         position: pos(564.0),
         button: PointerEventButton::Left,
     });
-    // 36 px of drag over 90 ms plus 350 ms of coasting at the projected speed.
-    const EXPECTED_STOP: f32 = -176.0;
+    // 36 px of drag over 240 ms, then another 112.5 px projected over 750 ms.
+    const EXPECTED_STOP: f32 = -148.5;
     let mut previous = window.get_content_offset();
     let min_offset = window.get_content_visible_height() - window.get_content_height();
     assert!(
@@ -179,20 +179,20 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
         "test swipe must not hit the bottom"
     );
     for _ in 0..6 {
-        step_time(50);
+        step_time(100);
         let current = window.get_content_offset();
         assert!(current >= min_offset - 1.0);
         assert!(
-            current <= previous + 0.01,
-            "inertia must not reverse direction"
+            current < previous,
+            "inertia must keep moving forward until the 600 ms sample"
         );
         previous = current;
     }
     assert!(
         previous > EXPECTED_STOP + 1.0,
-        "the viewport must still be coasting at 300 ms: {previous}"
+        "the viewport must still be coasting at 600 ms: {previous}"
     );
-    step_time(60);
+    step_time(150);
     let previous = window.get_content_offset();
     assert!(
         (previous - EXPECTED_STOP).abs() < 1.0,
@@ -215,7 +215,7 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
         position,
         button: PointerEventButton::Left,
     });
-    step_time(400);
+    step_time(750);
     assert!(
         window.get_content_offset().abs() < 1.0,
         "inertia clamps at the top"
@@ -245,7 +245,7 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
             position: pos(160.0),
             button: PointerEventButton::Left,
         });
-        step_time(400);
+        step_time(750);
     };
     // A shorter viewport makes both secondary pages scrollable.
     snapshot(&adapter, "edge-scroll-short", 390, 360);
