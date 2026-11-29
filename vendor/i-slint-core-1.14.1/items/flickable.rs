@@ -26,6 +26,7 @@ use crate::window::WindowAdapter;
 use crate::{Callback, Coord, Property};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
+use alloc::vec::Vec;
 use const_field_offset::FieldOffsets;
 use core::cell::RefCell;
 use core::pin::Pin;
@@ -242,6 +243,25 @@ pub(super) const DURATION_THRESHOLD: Duration = Duration::from_millis(500);
 /// The delay to which press are forwarded to the inner item
 pub(super) const FORWARD_DELAY: Duration = Duration::from_millis(100);
 
+// relay-price-calc-m: release velocity and fling physics follow Android's
+// VelocityTracker / OverScroller defaults, with logical pixels treated as dp.
+/// Only pointer samples this recent (ms) contribute to the release velocity.
+const VELOCITY_WINDOW_MS: u64 = 100;
+/// A pointer that rested this long (ms) before lifting does not fling.
+const POINTER_STOPPED_MS: u64 = 40;
+/// Slowest / fastest fling speed per axis, in logical px per ms.
+const MIN_FLING_VELOCITY: f32 = 0.05;
+const MAX_FLING_VELOCITY: f32 = 8.0;
+/// `ln(0.78) / ln(0.9)`: how quickly fling distance grows with speed.
+const DECELERATION_RATE: f32 = 2.358_202;
+/// Ratio between fling distance and `speed * duration`.
+const INFLEXION: f32 = 0.35;
+/// `scroll friction (0.015) * g * inches-per-metre * 160 dpi * 0.84`, in px/s.
+const FLING_FRICTION_COEFFICIENT: f32 = 778.353;
+/// Approximates Android's spline fling. Its initial slope is `1 / INFLEXION`,
+/// so the coast starts at exactly the finger's speed; the end tapers to zero.
+const FLING_EASING: [f32; 4] = [0.175, 0.5, 0.35, 1.0];
+
 #[derive(Default, Debug)]
 struct FlickableDataInner {
     /// The position in which the press was made
@@ -251,6 +271,51 @@ struct FlickableDataInner {
     pressed_viewport_size: LogicalSize,
     /// Set to true if the flickable is flicking and capturing all mouse event, not forwarding back to the children
     capture_events: bool,
+    /// relay-price-calc-m: recent `(tick ms, pointer position)` samples, latest per tick.
+    samples: Vec<(u64, LogicalPoint)>,
+}
+
+impl FlickableDataInner {
+    fn record_sample(&mut self, position: LogicalPoint) {
+        let now = crate::animations::current_tick().0;
+        match self.samples.last_mut() {
+            Some(last) if last.0 == now => last.1 = position,
+            _ => self.samples.push((now, position)),
+        }
+        self.samples.retain(|(time, _)| now.saturating_sub(*time) <= VELOCITY_WINDOW_MS);
+    }
+
+    /// Least-squares pointer velocity (px/ms) over the recent samples.
+    fn release_velocity(&self) -> LogicalVector {
+        let Some(&(now, _)) = self.samples.last() else { return LogicalVector::zero() };
+        let count = self.samples.len() as f32;
+        let time = |t: u64| -((now - t) as f32);
+        let mean_t = self.samples.iter().map(|(t, _)| time(*t)).sum::<f32>() / count;
+        let mean_x = self.samples.iter().map(|(_, p)| p.x as f32).sum::<f32>() / count;
+        let mean_y = self.samples.iter().map(|(_, p)| p.y as f32).sum::<f32>() / count;
+        let (mut tt, mut tx, mut ty) = (0.0f32, 0.0f32, 0.0f32);
+        for (t, p) in &self.samples {
+            let dt = time(*t) - mean_t;
+            tt += dt * dt;
+            tx += dt * (p.x as f32 - mean_x);
+            ty += dt * (p.y as f32 - mean_y);
+        }
+        if tt < 1.0e-3 {
+            return LogicalVector::zero();
+        }
+        LogicalVector::new((tx / tt) as Coord, (ty / tt) as Coord)
+    }
+}
+
+/// Spline fling for one axis: `(signed distance, duration ms)`, or `None` if too slow.
+fn fling(velocity: f32) -> Option<(f32, f32)> {
+    let speed = velocity.abs().min(MAX_FLING_VELOCITY);
+    if speed < MIN_FLING_VELOCITY {
+        return None;
+    }
+    let l = (INFLEXION * speed * 1000.0 / FLING_FRICTION_COEFFICIENT).ln();
+    let duration = 1000.0 * (l / (DECELERATION_RATE - 1.0)).exp();
+    Some((INFLEXION * speed * duration * velocity.signum(), duration))
 }
 
 #[derive(Default, Debug)]
@@ -270,6 +335,8 @@ impl FlickableData {
         let mut inner = self.inner.borrow_mut();
         match event {
             MouseEvent::Pressed { position, button: PointerEventButton::Left, .. } => {
+                inner.samples.clear();
+                inner.record_sample(*position);
                 inner.pressed_pos = *position;
                 inner.pressed_time = Some(crate::animations::current_tick());
                 inner.pressed_viewport_pos = LogicalPoint::from_lengths(
@@ -296,6 +363,9 @@ impl FlickableData {
                 }
             }
             MouseEvent::Moved { position } => {
+                if inner.pressed_time.is_some() {
+                    inner.record_sample(*position);
+                }
                 let do_intercept = inner.capture_events
                     || inner.pressed_time.is_some_and(|pressed_time| {
                         if crate::animations::current_tick() - pressed_time > DURATION_THRESHOLD {
@@ -358,6 +428,7 @@ impl FlickableData {
             }
             MouseEvent::Moved { position } => {
                 if inner.pressed_time.is_some() {
+                    inner.record_sample(*position);
                     let current_viewport_size = LogicalSize::from_lengths(
                         (Flickable::FIELD_OFFSETS.viewport_width).apply_pin(flick).get(),
                         (Flickable::FIELD_OFFSETS.viewport_height).apply_pin(flick).get(),
@@ -478,29 +549,55 @@ impl FlickableData {
                 && dist.square_length() > (DISTANCE_THRESHOLD.get() * DISTANCE_THRESHOLD.get()) as _
                 && millis > 1
             {
-                let speed = dist / (millis as f32);
-
-                // relay-price-calc-m: share the 750 ms coast between projection and easing.
-                let duration = 750;
-                let final_pos = ensure_in_bound(
-                    flick,
-                    (inner.pressed_viewport_pos.cast() + dist + speed * (duration as f32)).cast(),
-                    flick_rc,
-                );
-                let anim = PropertyAnimation {
-                    duration,
-                    // Keep the initial slope (1 / 0.58). Both y controls at 1
-                    // make the speed and deceleration taper to zero at the end.
-                    easing: EasingCurve::CubicBezier([0.58, 1.0, 0.84, 1.0]),
-                    ..PropertyAnimation::default()
-                };
+                // relay-price-calc-m: fling from the finger's speed just before lifting
+                // (not the whole-gesture average); faster flicks travel further and longer.
+                let rested = inner.samples.last().is_some_and(|(time, _)| {
+                    crate::animations::current_tick().0.saturating_sub(*time) > POINTER_STOPPED_MS
+                });
+                inner.record_sample(pos);
+                let velocity =
+                    if rested { LogicalVector::zero() } else { inner.release_velocity() };
+                let (fling_x, fling_y) = (fling(velocity.x as f32), fling(velocity.y as f32));
 
                 let viewport_x = (Flickable::FIELD_OFFSETS.viewport_x).apply_pin(flick);
                 let viewport_y = (Flickable::FIELD_OFFSETS.viewport_y).apply_pin(flick);
-                let old_pos = (viewport_x.get(), viewport_y.get());
-                viewport_x.set_animated_value(final_pos.x_length(), anim.clone());
-                viewport_y.set_animated_value(final_pos.y_length(), anim);
-                if old_pos.0 != final_pos.x_length() || old_pos.1 != final_pos.y_length() {
+                let start = LogicalPoint::from_lengths(viewport_x.get(), viewport_y.get());
+                let target = ensure_in_bound(
+                    flick,
+                    start
+                        + LogicalVector::new(
+                            fling_x.map_or(0.0, |(distance, _)| distance) as Coord,
+                            fling_y.map_or(0.0, |(distance, _)| distance) as Coord,
+                        ),
+                    flick_rc,
+                );
+                let animate =
+                    |property: Pin<&Property<LogicalLength>>, from: Coord, to: Coord, speed: f32| {
+                        // Same curve for a clamped fling: the shorter time keeps the initial
+                        // speed, so the content still decelerates smoothly into the edge.
+                        let distance = (to - from).abs() as f32;
+                        let duration =
+                            (distance / (INFLEXION * speed.min(MAX_FLING_VELOCITY))).round();
+                        if duration >= 1.0 {
+                            property.set_animated_value(
+                                LogicalLength::new(to),
+                                PropertyAnimation {
+                                    duration: duration as i32,
+                                    easing: EasingCurve::CubicBezier(FLING_EASING),
+                                    ..PropertyAnimation::default()
+                                },
+                            );
+                        } else {
+                            property.set(LogicalLength::new(to));
+                        }
+                    };
+                if fling_x.is_some() {
+                    animate(viewport_x, start.x, target.x, velocity.x.abs() as f32);
+                }
+                if fling_y.is_some() {
+                    animate(viewport_y, start.y, target.y, velocity.y.abs() as f32);
+                }
+                if start != target {
                     (Flickable::FIELD_OFFSETS.flicked).apply_pin(flick).call(&());
                 }
             }

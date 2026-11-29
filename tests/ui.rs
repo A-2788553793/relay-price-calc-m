@@ -170,18 +170,22 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
         position: pos(564.0),
         button: PointerEventButton::Left,
     });
-    // 36 px of drag over 240 ms, then another 112.5 px projected over 750 ms.
-    const EXPECTED_STOP: f32 = -148.5;
+    // Released at 12 px / 80 ms: the Android-style fling continues at that speed and
+    // eases to rest over a duration that grows with the release speed.
+    let (distance, duration) = expected_fling(0.15);
+    let expected_stop = -36.0 - distance;
     let mut previous = window.get_content_offset();
     let min_offset = window.get_content_visible_height() - window.get_content_height();
     assert!(
-        min_offset < EXPECTED_STOP - 1.0,
+        min_offset < expected_stop - 1.0,
         "test swipe must not hit the bottom"
     );
     let mut previous_step = f32::INFINITY;
     // Sample at approximately 120 Hz: a few coarse samples can miss solver jumps.
-    for elapsed in (8..750).step_by(8) {
+    let mut elapsed = 0;
+    while elapsed + 8 < duration as u64 {
         step_time(8);
+        elapsed += 8;
         let current = window.get_content_offset();
         let step = previous - current;
         assert!(current >= min_offset);
@@ -191,30 +195,22 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
         );
         if elapsed == 8 {
             assert!(
-                (1.9..2.2).contains(&step),
-                "unchanged initial speed: {step}"
-            );
-        }
-        if elapsed == 600 {
-            assert!(
-                current - EXPECTED_STOP > 2.0,
-                "still coasting at 600 ms: {current}"
-            );
-        }
-        if elapsed == 720 {
-            assert!(
-                (0.01..0.12).contains(&(current - EXPECTED_STOP)),
-                "the last 30 ms should move only a very small distance: {current}"
+                (step - 0.15 * 8.0).abs() < 0.04,
+                "the coast starts at the finger's speed: {step}"
             );
         }
         previous = current;
         previous_step = step;
     }
-    step_time(6);
+    assert!(
+        previous_step < 0.15,
+        "the coast tapers to rest: last 8 ms moved {previous_step}"
+    );
+    step_time(8);
     let previous = window.get_content_offset();
     assert!(
-        (previous - EXPECTED_STOP).abs() < 0.001,
-        "the coast keeps the same final position and duration: {previous} vs {EXPECTED_STOP}"
+        (previous - expected_stop).abs() < 0.01,
+        "the coast stops at the projected position: {previous} vs {expected_stop}"
     );
 
     // A diagonal swipe may move vertically, but must never shift sideways.
@@ -227,7 +223,8 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
     step_time(60);
     let position = slint::LogicalPosition::new(160.0, 590.0);
     adapter.dispatch_event(WindowEvent::PointerMoved { position });
-    assert!(window.get_content_offset() > previous + 80.0);
+    // 90 px down from about -43 px: the content follows until it clamps at the top.
+    assert!(window.get_content_offset() > previous + 40.0);
     assert!((window.get_first_clear_x() - clear_x).abs() < 0.01);
     adapter.dispatch_event(WindowEvent::PointerReleased {
         position,
@@ -282,7 +279,80 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
     wheel(-10_000.0);
     let bottom = window.get_content_visible_height() - window.get_content_height();
     assert!((window.get_content_offset() - bottom).abs() < 1.0);
+
+    // A quick flick (16 px every 8 ms) travels much further and coasts for longer.
+    let (distance, duration) = expected_fling(2.0);
+    assert!(
+        bottom + 96.0 + distance < -1.0,
+        "test flick must not hit the top"
+    );
+    adapter.dispatch_event(WindowEvent::PointerPressed {
+        position: pos(300.0),
+        button: PointerEventButton::Left,
+    });
+    for step in 1..=6 {
+        step_time(8);
+        adapter.dispatch_event(WindowEvent::PointerMoved {
+            position: pos(300.0 + 16.0 * step as f32),
+        });
+    }
+    adapter.dispatch_event(WindowEvent::PointerReleased {
+        position: pos(396.0),
+        button: PointerEventButton::Left,
+    });
+    let released = window.get_content_offset();
+    let expected_stop = released + distance;
+    step_time(8);
+    let first_step = window.get_content_offset() - released;
+    assert!(
+        (first_step - 16.0).abs() < 0.5,
+        "a fast flick keeps the finger's speed: {first_step}"
+    );
+    step_time(742);
+    assert!(
+        expected_stop - window.get_content_offset() > 5.0,
+        "a fast flick is still coasting at 750 ms"
+    );
+    step_time(duration as u64);
+    assert!(
+        (window.get_content_offset() - expected_stop).abs() < 0.05,
+        "the fast flick stops at the projected position: {} vs {expected_stop}",
+        window.get_content_offset()
+    );
+
+    // Resting the finger before lifting it leaves the content where it is.
+    let rested = window.get_content_offset();
+    adapter.dispatch_event(WindowEvent::PointerPressed {
+        position: pos(300.0),
+        button: PointerEventButton::Left,
+    });
+    for step in 1..=4 {
+        step_time(10);
+        adapter.dispatch_event(WindowEvent::PointerMoved {
+            position: pos(300.0 - 10.0 * step as f32),
+        });
+    }
+    step_time(60);
+    adapter.dispatch_event(WindowEvent::PointerReleased {
+        position: pos(260.0),
+        button: PointerEventButton::Left,
+    });
+    step_time(500);
+    assert!(
+        (window.get_content_offset() - (rested - 40.0)).abs() < 0.01,
+        "no fling after the finger rested: {}",
+        window.get_content_offset()
+    );
     window.hide().unwrap();
+}
+
+/// Android OverScroller spline fling: `(distance px, duration ms)` for a speed in px/ms.
+fn expected_fling(speed: f32) -> (f32, f32) {
+    let deceleration = (0.78f32).ln() / (0.9f32).ln();
+    let friction = 0.015 * 9.80665 * 39.37 * 160.0 * 0.84;
+    let duration = 1000.0 * ((0.35 * speed * 1000.0 / friction).ln() / (deceleration - 1.0)).exp();
+    let distance = 0.35 * speed * duration;
+    (distance, (distance / (0.35 * speed)).round())
 }
 
 fn key(adapter: &MinimalSoftwareWindow, text: &str) {
