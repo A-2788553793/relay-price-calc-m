@@ -11,7 +11,7 @@
 ## 2. Slint 1.14.1
 - **版权声明**：Copyright © SixtyFPS GmbH `<info@slint.dev>`
 - **许可协议**：Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0（本地副本见 [licenses/Slint-Royalty-free-2.0.md](./licenses/Slint-Royalty-free-2.0.md)，[上游原文](https://github.com/slint-ui/slint/blob/v1.14.1/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md)）。
-- **本地修改**：[随应用集成的 `i-slint-core` 1.14.1](./vendor/i-slint-core-1.14.1/) 来自 crates.io 发布包（SHA-256 `dc140f1218cfc4451b9e8753306c42afbcaf0386cc888e53664c1a5f5330ae19`），仅将 [Flickable 惯性时长](./vendor/i-slint-core-1.14.1/items/flickable.rs) 从 250 ms 调至 750 ms。保留上游许可和版权声明。
+- **本地修改**：[随应用集成的 `i-slint-core` 1.14.1](./vendor/i-slint-core-1.14.1/) 来自 crates.io 发布包（SHA-256 `dc140f1218cfc4451b9e8753306c42afbcaf0386cc888e53664c1a5f5330ae19`），将 [Flickable 惯性时长](./vendor/i-slint-core-1.14.1/items/flickable.rs) 从 250 ms 调至 750 ms，调整惯性减速曲线，并提高[贝塞尔曲线求值精度](./vendor/i-slint-core-1.14.1/animations.rs)。保留上游许可和版权声明。
 - **Android 后端修改**：[随应用集成的 `i-slint-backend-android-activity` 1.14.1](./vendor/i-slint-backend-android-activity-1.14.1/) 来自 crates.io 发布包（SHA-256 `38c42a78b1ace78c7fa4ba42de61ba85799342c0b8c62adca33f3132dab427c6`），改为按需使用 Android 的 `AChoreographer` 帧回调，其他平台不受影响。
 - **署名提示**：应用「关于」页包含 Slint 官方 `AboutSlint` 署名组件，二次构建或分发时请保留该署名。
 

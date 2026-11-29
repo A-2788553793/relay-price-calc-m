@@ -484,7 +484,9 @@ impl FlickableData {
                 );
                 let anim = PropertyAnimation {
                     duration,
-                    easing: EasingCurve::CubicBezier([0.0, 0.0, 0.58, 1.0]),
+                    // Keep the initial slope (1 / 0.58). Both y controls at 1
+                    // make the speed and deceleration taper to zero at the end.
+                    easing: EasingCurve::CubicBezier([0.58, 1.0, 0.84, 1.0]),
                     ..PropertyAnimation::default()
                 };
 

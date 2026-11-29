@@ -327,7 +327,9 @@ pub fn easing_curve(curve: &EasingCurve, value: f32) -> f32 {
                 ctrl2: (*c, *d).into(),
                 to: (1., 1.).into(),
             };
-            curve.y(curve.solve_t_for_x(value, 0.0..1.0, 0.01))
+            // A 1% time error can skip almost a whole 120 Hz frame on a 750 ms
+            // animation when the solver changes its iteration count.
+            curve.y(curve.solve_t_for_x(value, 0.0..1.0, 0.00001))
         }
         EasingCurve::EaseInElastic => {
             const C4: f32 = 2.0 * core::f32::consts::PI / 3.0;

@@ -178,25 +178,43 @@ fn vertical_scroll_tracks_edge_drag_then_coasts_and_clamps() {
         min_offset < EXPECTED_STOP - 1.0,
         "test swipe must not hit the bottom"
     );
-    for _ in 0..6 {
-        step_time(100);
+    let mut previous_step = f32::INFINITY;
+    // Sample at approximately 120 Hz: a few coarse samples can miss solver jumps.
+    for elapsed in (8..750).step_by(8) {
+        step_time(8);
         let current = window.get_content_offset();
-        assert!(current >= min_offset - 1.0);
+        let step = previous - current;
+        assert!(current >= min_offset);
         assert!(
-            current < previous,
-            "inertia must keep moving forward until the 600 ms sample"
+            step >= -0.001 && step <= previous_step + 0.007,
+            "the coast must not reverse or speed up at {elapsed} ms: {previous_step} -> {step}"
         );
+        if elapsed == 8 {
+            assert!(
+                (1.9..2.2).contains(&step),
+                "unchanged initial speed: {step}"
+            );
+        }
+        if elapsed == 600 {
+            assert!(
+                current - EXPECTED_STOP > 2.0,
+                "still coasting at 600 ms: {current}"
+            );
+        }
+        if elapsed == 720 {
+            assert!(
+                (0.01..0.12).contains(&(current - EXPECTED_STOP)),
+                "the last 30 ms should move only a very small distance: {current}"
+            );
+        }
         previous = current;
+        previous_step = step;
     }
-    assert!(
-        previous > EXPECTED_STOP + 1.0,
-        "the viewport must still be coasting at 600 ms: {previous}"
-    );
-    step_time(150);
+    step_time(6);
     let previous = window.get_content_offset();
     assert!(
-        (previous - EXPECTED_STOP).abs() < 1.0,
-        "a quick swipe must coast the full tuned distance: {previous} vs {EXPECTED_STOP}"
+        (previous - EXPECTED_STOP).abs() < 0.001,
+        "the coast keeps the same final position and duration: {previous} vs {EXPECTED_STOP}"
     );
 
     // A diagonal swipe may move vertically, but must never shift sideways.
