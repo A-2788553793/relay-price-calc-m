@@ -66,6 +66,8 @@ component VerticalScroll inherits Rectangle {
     out property <length> viewport-y: flick.viewport-y;
     out property <length> viewport-height: flick.viewport-height;
     out property <length> visible-height: flick.height;
+    in property <bool> dismiss-input: false;
+    callback dismiss-editing();
 
     min-width: 50px;
     min-height: 50px;
@@ -77,6 +79,15 @@ component VerticalScroll inherits Rectangle {
         height: parent.height;
         viewport-width: self.width;
         interactive: true;
+        flicked => { if root.dismiss-input { root.dismiss-editing(); } }
+        // Behind the controls: text, card padding and gaps can dismiss editing
+        // without intercepting taps on inputs or buttons.
+        TouchArea {
+            enabled: root.dismiss-input;
+            width: flick.width;
+            height: flick.viewport-height;
+            clicked => { root.dismiss-editing(); }
+        }
         @children
     }
 }
@@ -282,8 +293,13 @@ export component MainWindow inherits Window {
     out property <length> larger-button-x: larger-button.absolute-position.x + larger-button.width / 2;
     out property <length> project-button-y: project-button.absolute-position.y + project-button.height / 2;
 
+    // Clear text focus on window chrome/gaps, without adding a tab stop.
+    dismissed-focus := FocusScope {
+        enabled: !root.show-clear-confirmation && !root.show-settings && !root.show-about;
+        focus-on-tab-navigation: false;
+    }
     VerticalLayout {
-        visible: !root.show-clear-confirmation && !root.show-settings && !root.show-about;
+        visible: dismissed-focus.enabled;
         padding: 12px;
         spacing: 8px;
         Text { text: "模型价格对比"; color: Theme.text; font-size: 20px * Theme.scale; font-weight: 700; }
@@ -299,6 +315,8 @@ export component MainWindow inherits Window {
         }
         if root.clear-feedback != "": CopyText { text: root.clear-feedback; }
         content-scroll := VerticalScroll {
+            dismiss-input: true;
+            dismiss-editing => { if !dismissed-focus.has-focus { dismissed-focus.focus(); } }
             VerticalLayout {
                 spacing: 12px;
                 padding-right: 4px;

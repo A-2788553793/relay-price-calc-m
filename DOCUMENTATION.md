@@ -46,6 +46,7 @@
 - **原子持久化**：Android 端保存在内部私有目录 `config.json`（`version = 1`，仅存原始输入字符串、主题与字号）。写入时通过 `0o600` 临时文件 + `sync_all` + `rename` 原子替换；兼容截取旧版 4 模型配置前两组；遇到损坏文件先备份为 `config.broken-*.json`，遇到未知版本号或超 `1 MiB` 文件则进入只读保护。
 - **内嵌中文字体**：编译期静态嵌入 `assets/fonts/NotoSansCJKsc-Regular.otf`（v2.004），避免不同 Android ROM 缺字。
 - **输入法小数点兼容**：绕开 Slint 1.14 Android `CommitComposition` 在 `decimal` 模式下误拒小数点后数字的问题，Android 端输入框切换为 `InputType.text`，由 Rust 模型层统一做数值校验。
+- **退出编辑**：点表单空白或开始上下拖动（包括已到边缘时），当前输入框失焦，隐藏光标和 Android 光标手柄，并收起软键盘。点输入框仍可移动光标或直接切换到另一个字段。
 - **16 KB 页对齐**：原生库链接开启 `max-page-size=16384`，配合 `zipalign -P 16` 与 `verify-apk.py` 静态核验 `PT_LOAD` 段对齐。
 
 ## 5. 本地测试与构建

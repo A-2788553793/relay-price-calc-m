@@ -92,6 +92,7 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
                     .set_imm_data(
                         &props,
                         self.window.scale_factor(),
+                        self.offset.get().y,
                         self.show_cursor_handles.get(),
                     )
                     .unwrap_or_else(|e| print_jni_error(&self.app, e));
@@ -117,6 +118,7 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
                     .set_imm_data(
                         &props,
                         self.window.scale_factor(),
+                        self.offset.get().y,
                         self.show_cursor_handles.get(),
                     )
                     .unwrap_or_else(|e| print_jni_error(&self.app, e));

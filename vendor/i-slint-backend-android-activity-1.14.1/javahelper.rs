@@ -156,6 +156,7 @@ impl JavaHelper {
         &self,
         data: &i_slint_core::window::InputMethodProperties,
         scale_factor: f32,
+        render_offset_y: i32,
         show_cursor_handles: bool,
     ) -> Result<(), jni::errors::Error> {
         self.with_jni_env(|env, helper| {
@@ -212,10 +213,14 @@ impl JavaHelper {
             let anchor_x = if anchor_visible { anchor_origin.x } else { -1 };
             let anchor_y = anchor_origin.y + 2 * cur_size.width as i32;
 
+            // With no selection, the anchor is at the caret bottom. Use the same vertical
+            // translation as the renderer, not the legacy selection-handle spacing.
+            let insertion_handle_y = anchor_origin.y + render_offset_y;
+
             env.call_method(
                 helper,
                 "set_imm_data",
-                "(Ljava/lang/String;IIIIIIIIIIZ)V",
+                "(Ljava/lang/String;IIIIIIIIIIIZ)V",
                 &[
                     JValue::Object(&text),
                     JValue::from(to_utf16(cursor_position) as jint),
@@ -227,6 +232,7 @@ impl JavaHelper {
                     JValue::from(anchor_x as jint),
                     JValue::from(anchor_y as jint),
                     JValue::from(cursor_height as jint),
+                    JValue::from(insertion_handle_y as jint),
                     JValue::from(input_type),
                     JValue::from(show_cursor_handles as jboolean),
                 ],

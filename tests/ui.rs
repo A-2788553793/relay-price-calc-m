@@ -332,6 +332,63 @@ fn coefficient(window: &MainWindow, index: usize) -> slint::SharedString {
 }
 
 #[test]
+fn taps_and_vertical_swipes_dismiss_editing_without_eating_input() {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
+    let window = create_window().unwrap();
+    window.show().unwrap();
+    snapshot(&adapter, "dismiss-editing-start", 390, 844);
+    let focused = || WindowInner::from_pub(window.window()).text_input_focused();
+    let name_y = window.get_first_name_y();
+    let field_y = window.get_first_field_y();
+
+    click(&adapter, 100.0, name_y);
+    assert!(focused(), "tap an input to begin editing");
+    click(&adapter, 120.0, name_y);
+    assert!(
+        focused(),
+        "another tap in the same field can move its cursor"
+    );
+    click(&adapter, 120.0, field_y);
+    assert!(focused(), "tap another input to switch directly");
+    key(&adapter, "2");
+    assert_eq!(window.get_first_field_text(), "2");
+    // Card padding lies inside the scroll view but outside any input.
+    click(&adapter, 16.0, field_y);
+    assert!(!focused(), "a tap outside the input dismisses editing");
+    key(&adapter, "7");
+    assert_eq!(window.get_first_field_text(), "2");
+
+    click(&adapter, 100.0, name_y);
+    assert!(focused());
+    click(&adapter, 5.0, 25.0);
+    assert!(!focused(), "the window margin also dismisses editing");
+
+    for (dy, expected_offset) in [(24.0, 0.0), (-36.0, -36.0)] {
+        click(&adapter, 100.0, name_y);
+        assert!(focused(), "it is possible to edit again");
+        adapter.dispatch_event(WindowEvent::PointerPressed {
+            position: slint::LogicalPosition::new(100.0, name_y),
+            button: PointerEventButton::Left,
+        });
+        let position = slint::LogicalPosition::new(100.0, name_y + dy);
+        adapter.dispatch_event(WindowEvent::PointerMoved { position });
+        assert!(
+            !focused(),
+            "the swipe must blur before finger-up, even at an edge"
+        );
+        assert!((window.get_content_offset() - expected_offset).abs() < 1.0);
+        adapter.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+        assert!(!focused(), "releasing a swipe must not reopen the input");
+    }
+    assert_eq!(window.get_first_field_text(), "2");
+    window.hide().unwrap();
+}
+
+#[test]
 fn android_ime_replacements_keep_decimal_input_and_validation() {
     let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();

@@ -401,7 +401,12 @@ impl FlickableData {
                         let old_pos = (x.get(), y.get());
                         x.set(new_pos.x_length());
                         y.set(new_pos.y_length());
-                        if old_pos.0 != new_pos.x_length() || old_pos.1 != new_pos.y_length() {
+                        // relay-price-calc-m: a recognized drag dismisses editing even
+                        // when the content is already clamped to an edge.
+                        if !inner.capture_events
+                            || old_pos.0 != new_pos.x_length()
+                            || old_pos.1 != new_pos.y_length()
+                        {
                             (Flickable::FIELD_OFFSETS.flicked).apply_pin(flick).call(&());
                         }
 

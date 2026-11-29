@@ -82,10 +82,14 @@ class InputHandle extends ImageView {
     }
 
     public void setPosition(int x, int y) {
+        setPosition(x, y, y + mPopupWindow.getHeight());
+    }
+
+    public void setPosition(int x, int y, int popupY) {
+        // Keep the original coordinates for drag hit-testing.
         cursorX = x;
         cursorY = y;
 
-        y += mPopupWindow.getHeight();
         if (attr == android.R.attr.textSelectHandleLeft) {
             x -= 3 * mPopupWindow.getWidth() / 4;
         } else if (attr == android.R.attr.textSelectHandleRight) {
@@ -94,8 +98,8 @@ class InputHandle extends ImageView {
             x -= mPopupWindow.getWidth() / 2;
         }
 
-        mPopupWindow.showAtLocation(mRootView, 0, x, y);
-        mPopupWindow.update(x, y, -1, -1);
+        mPopupWindow.showAtLocation(mRootView, 0, x, popupY);
+        mPopupWindow.update(x, popupY, -1, -1);
     }
 
     public void hide() {
@@ -134,7 +138,7 @@ class SlintInputView extends View {
         @Override
         public SpannableStringBuilder replace(int start, int end, CharSequence tb, int tbstart, int tbend) {
             super.replace(start, end, tb, tbstart, tbend);
-            setCursorPos(0, 0, 0, 0, 0, 0);
+            setCursorPos(0, 0, 0, 0, 0, 0, 0);
             if (mInBatch == 0) {
                 update();
             } else {
@@ -228,7 +232,8 @@ class SlintInputView extends View {
     public Rect selectionRect = new Rect();
 
     // num_handles: 0=hidden, 1=cursor handle, 2=selection handles
-    public void setCursorPos(int left_x, int left_y, int right_x, int right_y, int cursor_height, int num_handles) {
+    public void setCursorPos(int left_x, int left_y, int right_x, int right_y, int cursor_height,
+            int insertion_handle_y, int num_handles) {
         int handleHeight = 0;
         if (num_handles == 1) {
             if (mLeftHandle != null) {
@@ -240,7 +245,7 @@ class SlintInputView extends View {
             if (mCursorHandle == null) {
                 mCursorHandle = new InputHandle(this, android.R.attr.textSelectHandle);
             }
-            mCursorHandle.setPosition(left_x, left_y);
+            mCursorHandle.setPosition(left_x, left_y, insertion_handle_y);
             handleHeight = mCursorHandle.getHeight();
         } else if (num_handles == 2) {
             if (left_x != -1) {
@@ -433,7 +438,7 @@ public class SlintAndroidJavaHelper {
                 InputMethodManager imm = (InputMethodManager) mActivity.getSystemService(Context.INPUT_METHOD_SERVICE);
                 imm.hideSoftInputFromWindow(mInputView.getWindowToken(), 0);
                 mInputView.clearFocus();
-                mInputView.setCursorPos(0, 0, 0, 0, 0, 0);
+                mInputView.setCursorPos(0, 0, 0, 0, 0, 0, 0);
             }
         });
     }
@@ -448,7 +453,7 @@ public class SlintAndroidJavaHelper {
     static public native void popupMenuAction(int id);
 
     public void set_imm_data(String text, int cursor_position, int anchor_position, int preedit_start, int preedit_end,
-            int cur_x, int cur_y, int anchor_x, int anchor_y, int cursor_height, int input_type,
+            int cur_x, int cur_y, int anchor_x, int anchor_y, int cursor_height, int insertion_handle_y, int input_type,
             boolean show_cursor_handles) {
 
         mActivity.runOnUiThread(new Runnable() {
@@ -462,9 +467,11 @@ public class SlintAndroidJavaHelper {
                     num_handles = cursor_position == anchor_position ? 1 : 2;
                 }
                 if (cursor_position < anchor_position) {
-                    mInputView.setCursorPos(cur_x, cur_y, anchor_x, anchor_y, cursor_height, num_handles);
+                    mInputView.setCursorPos(cur_x, cur_y, anchor_x, anchor_y, cursor_height,
+                            insertion_handle_y, num_handles);
                 } else {
-                    mInputView.setCursorPos(anchor_x, anchor_y, cur_x, cur_y, cursor_height, num_handles);
+                    mInputView.setCursorPos(anchor_x, anchor_y, cur_x, cur_y, cursor_height,
+                            insertion_handle_y, num_handles);
                 }
 
             }
