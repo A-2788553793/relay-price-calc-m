@@ -1,6 +1,6 @@
 # relay-price-calc-m
 
-基于 [A-2788553793/relay-price-calc](https://github.com/A-2788553793/relay-price-calc) 的离线 Android 版（当前版本 `v0.2.4`），使用 Rust + Slint 构建，用于横向对比两个 AI 模型或中转渠道的综合单价。
+基于 [A-2788553793/relay-price-calc](https://github.com/A-2788553793/relay-price-calc) 的离线 Android 版（当前版本 `v0.2.5`），使用 Rust + Slint 构建，用于横向对比两个 AI 模型或中转渠道的综合单价。
 
 ## 核心功能
 
@@ -20,7 +20,7 @@
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/A-2788553793/relay-price-calc-m/releases) 下载最新 `v0.2.4` APK（Android 8.0+，`arm64-v8a`）。
+前往 [GitHub Releases](https://github.com/A-2788553793/relay-price-calc-m/releases) 下载最新 `v0.2.5` APK（Android 8.0+，`arm64-v8a`）。
 
 > CI 测试包每次使用一次性证书签名，无法直接覆盖安装不同构建的旧包；升级前请先卸载旧版（会清除本地保存记录）。
 

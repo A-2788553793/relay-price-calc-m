@@ -5,14 +5,22 @@ export global Theme {
     in-out property <bool> dark: false;
     in-out property <float> scale: 1;
     changed dark => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
-    out property <color> background: dark ? #141c28 : #f3f6fa;
-    out property <color> surface: dark ? #1e2938 : #ffffff;
-    out property <color> text: dark ? #edf2fa : #182437;
-    out property <color> muted: dark ? #b4c3d7 : #52647c;
-    out property <color> border: dark ? #43546b : #d1dbe8;
-    out property <color> accent: dark ? #a3c8ff : #245dad;
-    out property <color> result-bg: dark ? #21364f : #e8f0fd;
-    out property <color> error: dark ? #ffb4b4 : #a7202c;
+    out property <color> background: dark ? #0f1621 : #f2f5f9;
+    out property <color> surface: dark ? #182231 : #ffffff;
+    out property <color> surface-alt: dark ? #212d3f : #f4f7fb;
+    out property <color> text: dark ? #e8eef7 : #172233;
+    out property <color> muted: dark ? #a3b3c8 : #56667c;
+    out property <color> border: dark ? #2e3c52 : #dde4ee;
+    out property <color> accent: dark ? #8ab4ff : #2459c9;
+    out property <color> accent-soft: dark ? #1d3354 : #e7effd;
+    out property <color> on-accent: dark ? #0b1a33 : #ffffff;
+    out property <color> on-accent-muted: dark ? #1d3354 : #eef3ff;
+    out property <color> error: dark ? #ff9b9b : #b42318;
+    out property <color> error-soft: dark ? #3a1d23 : #fdeceb;
+    out property <color> on-error: dark ? #3a0a10 : #ffffff;
+    out property <color> pressed: dark ? #ffffff1f : #0f172a14;
+    // Kept for compatibility with older bindings.
+    out property <color> result-bg: accent-soft;
 }
 
 export struct PriceField { label: string, value: string, error: string, unit: string }
@@ -20,27 +28,47 @@ export struct ClearState { has-prices: bool, can-undo: bool, feedback: string }
 export struct ModelCard { name: string, fields: [PriceField], coefficient: string, error: string, best: bool, estimate: bool }
 export struct RankingRow { name: string, place: string, coefficient: string, saving: string, best: bool }
 
+enum ButtonKind { neutral, primary, tonal, danger, destructive }
+
 // A predictable mobile touch target; unlike native-style Button internals,
 // every label follows the same user-selected scale.
 component ActionButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
+    in property <ButtonKind> kind: ButtonKind.neutral;
     callback clicked();
+    property <color> fill: root.kind == ButtonKind.primary ? Theme.accent
+        : root.kind == ButtonKind.destructive ? Theme.error
+        : root.kind == ButtonKind.tonal ? Theme.accent-soft
+        : Theme.surface;
+    property <color> ink: root.kind == ButtonKind.primary ? Theme.on-accent
+        : root.kind == ButtonKind.destructive ? Theme.on-error
+        : root.kind == ButtonKind.tonal ? Theme.accent
+        : root.kind == ButtonKind.danger ? Theme.error
+        : Theme.text;
     min-height: max(44px, 44px * Theme.scale);
     min-width: 44px;
     vertical-stretch: 0;
-    background: touch.pressed && root.enabled ? Theme.result-bg : Theme.surface;
-    border-width: focus.has-focus ? 2px : 1px;
+    // Dim with alpha instead of `opacity`: an opacity layer shifts absolute-position.
+    background: root.enabled ? root.fill : root.fill.with-alpha(0.5);
+    border-width: focus.has-focus ? 2px : (root.kind == ButtonKind.neutral || root.kind == ButtonKind.danger ? 1px : 0px);
     border-color: focus.has-focus ? Theme.accent : Theme.border;
-    border-radius: 8px;
+    border-radius: 10px;
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     forward-focus: focus;
+    Rectangle {
+        border-radius: root.border-radius;
+        background: touch.pressed && root.enabled ? Theme.pressed : transparent;
+    }
     HorizontalLayout {
-        padding: 8px;
-        Text { text: root.text; color: root.enabled ? Theme.text : Theme.muted; font-size: 14px * Theme.scale; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        Text { text: root.text; color: root.enabled ? root.ink : root.ink.with-alpha(0.45); font-size: 14px * Theme.scale; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
     }
     touch := TouchArea { enabled: root.enabled; clicked => { focus.focus(); root.clicked(); } }
     focus := FocusScope {
@@ -53,11 +81,111 @@ component ActionButton inherits Rectangle {
     }
 }
 
+// A whole-row switch: large touch target, keyboard toggle and checkbox semantics.
+component ToggleRow inherits Rectangle {
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> checked;
+    callback toggled();
+    min-height: max(56px, 56px * Theme.scale);
+    vertical-stretch: 0;
+    border-radius: 12px;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    background: touch.pressed ? Theme.pressed : transparent;
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-action-default => { root.toggled(); }
+    forward-focus: focus;
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.text; color: Theme.text; font-size: 15px * Theme.scale; wrap: word-wrap; }
+            Text { text: root.detail; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            track := Rectangle {
+                width: 48px * Theme.scale;
+                height: 28px * Theme.scale;
+                border-radius: self.height / 2;
+                background: root.checked ? Theme.accent : Theme.border;
+                animate background { duration: 150ms; }
+                Rectangle {
+                    y: (track.height - self.height) / 2;
+                    x: root.checked ? track.width - self.width - 3px * Theme.scale : 3px * Theme.scale;
+                    width: track.height - 6px * Theme.scale;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.checked ? Theme.on-accent : Theme.surface;
+                    animate x { duration: 150ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+    touch := TouchArea { clicked => { focus.focus(); root.toggled(); } }
+    focus := FocusScope {
+        x: 0px; width: 0px;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.toggled(); return accept; }
+            return reject;
+        }
+    }
+}
+
 component CopyText inherits Text {
     color: Theme.muted;
     font-size: 12px * Theme.scale;
     wrap: word-wrap;
     vertical-stretch: 0;
+}
+
+component SectionTitle inherits Text {
+    color: Theme.muted;
+    font-size: 13px * Theme.scale;
+    wrap: word-wrap;
+    vertical-stretch: 0;
+}
+
+component Card inherits Rectangle {
+    background: Theme.surface;
+    border-color: Theme.border;
+    border-width: 1px;
+    border-radius: 16px;
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.accent;
+    in property <color> fill: Theme.accent-soft;
+    background: root.fill;
+    border-radius: self.height / 2;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        Text { text: root.text; color: root.ink; font-size: 12px * Theme.scale; vertical-alignment: center; }
+    }
+}
+
+// A round number badge used by model cards and ranking rows.
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <bool> strong;
+    width: 28px * Theme.scale;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.strong ? Theme.accent : Theme.accent-soft;
+    Text { text: root.text; color: root.strong ? Theme.on-accent : Theme.accent; font-size: 14px * Theme.scale; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 // Keep the entire viewport available to Slint's normal drag and inertia.
@@ -109,18 +237,26 @@ component PriceRow inherits VerticalLayout {
     out property <string> input-text: input.text;
     callback edited(string);
     spacing: 4px;
-    Text { text: root.label + (root.unit == "" ? "" : "（" + root.unit + "）"); color: Theme.text; font-size: 14px * Theme.scale; wrap: word-wrap; }
-    // Fluent LineEdit already supplies a border and focus indicator.
-    input := LineEdit {
+    horizontal-stretch: 1;
+    Text { text: root.label + (root.unit == "" ? "" : "（" + root.unit + "）"); color: root.error == "" ? Theme.muted : Theme.error; font-size: 13px * Theme.scale; wrap: word-wrap; }
+    Rectangle {
         height: max(44px, 48px * Theme.scale);
         min-width: 0px;
-        font-size: 14px * Theme.scale;
-        text: root.value;
-        placeholder-text: root.unit == "%" ? "0 ~ 100" : "0";
-        input-type: PriceInput.android-ime-workaround ? InputType.text : InputType.decimal;
-        edited(text) => { root.edited(text); }
+        // Fluent LineEdit ignores taps on its inner padding; in a two-column
+        // grid that edge is a large share of the box, so forward it to the editor.
+        TouchArea { clicked => { input.focus(); } }
+        // Fluent LineEdit already supplies a border and focus indicator.
+        input := LineEdit {
+            width: parent.width;
+            height: parent.height;
+            font-size: 15px * Theme.scale;
+            text: root.value;
+            placeholder-text: root.unit == "%" ? "0 ~ 100" : "0";
+            input-type: PriceInput.android-ime-workaround ? InputType.text : InputType.decimal;
+            edited(text) => { root.edited(text); }
+        }
     }
-    Text { text: root.error; min-height: 16px * Theme.scale; color: Theme.error; font-size: 12px * Theme.scale; wrap: word-wrap; }
+    Text { text: root.error; min-height: 14px * Theme.scale; color: Theme.error; font-size: 12px * Theme.scale; wrap: word-wrap; }
 }
 
 component ModelPanel inherits Rectangle {
@@ -143,57 +279,117 @@ component ModelPanel inherits Rectangle {
     background: Theme.surface;
     border-color: root.model.best ? Theme.accent : Theme.border;
     border-width: root.model.best ? 2px : 1px;
-    border-radius: 12px;
+    border-radius: 16px;
     VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
+        padding: 14px;
+        spacing: 10px;
         HorizontalLayout {
-            spacing: 8px;
-            Text { text: "模型 " + root.number; color: Theme.accent; font-size: 16px * Theme.scale; font-weight: 700; vertical-alignment: center; }
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Badge { text: root.number; strong: root.model.best; }
+            }
+            Text {
+                text: root.model.best ? "第 " + root.number + " 组 · 当前最低" : root.model.estimate ? "第 " + root.number + " 组 · 暂估" : "第 " + root.number + " 组";
+                color: root.model.best ? Theme.accent : Theme.muted;
+                font-size: 13px * Theme.scale;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
             clear-button := ActionButton {
-                text: "清空本组价格";
+                horizontal-stretch: 0;
+                kind: ButtonKind.danger;
+                text: "清空本组";
                 enabled: root.clear-state.has-prices;
                 clicked => { root.cleared(); }
             }
         }
-        HorizontalLayout {
+        // Always show the entire name; LineEdit itself scrolls horizontally while editing.
+        Text { text: root.model.name; color: Theme.text; font-size: 18px * Theme.scale; wrap: word-wrap; }
+        // Collapses to zero height while hidden so the card has no empty gap;
+        // the undo button keeps its identity for the exported coordinates.
+        feedback-bar := Rectangle {
             visible: root.clear-state.feedback != "";
-            spacing: 8px;
-            CopyText { text: root.clear-state.feedback; vertical-alignment: center; }
-            undo-clear-button := ActionButton {
-                visible: root.clear-state.can-undo;
-                enabled: root.clear-state.can-undo;
-                text: "撤销清空";
-                clicked => { root.undo-cleared(); }
+            height: self.visible ? feedback-layout.preferred-height : 0px;
+            background: Theme.surface-alt;
+            border-radius: 10px;
+            feedback-layout := HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 6px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 8px;
+                CopyText { text: root.clear-state.feedback; vertical-alignment: center; horizontal-stretch: 1; }
+                undo-clear-button := ActionButton {
+                    horizontal-stretch: 0;
+                    kind: ButtonKind.tonal;
+                    visible: root.clear-state.can-undo;
+                    enabled: root.clear-state.can-undo;
+                    text: "撤销清空";
+                    clicked => { root.undo-cleared(); }
+                }
             }
         }
-        // Always show the entire name; LineEdit itself scrolls horizontally while editing.
-        Text { text: root.model.name; color: Theme.text; font-size: 18px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-        name-input := LineEdit {
-            height: 48px * Theme.scale;
-            min-width: 0px;
-            font-size: 14px * Theme.scale;
-            text: root.model.name;
-            placeholder-text: "模型名称";
-            edited(text) => { root.renamed(text); name-input.text = root.model.name; }
-        }
-        CopyText { text: "每百万 token 单价 · 相同货币与单位"; }
-        first-field := PriceRow {
-            label: root.model.fields[0].label;
-            value: root.model.fields[0].value;
-            error: root.model.fields[0].error;
-            unit: root.model.fields[0].unit;
-            edited(text) => { root.edited(0, text); }
-        }
-        for index in [1, 2, 3, 4]: PriceRow {
-            label: root.model.fields[index].label; value: root.model.fields[index].value;
-            error: root.model.fields[index].error; unit: root.model.fields[index].unit;
-            edited(text) => { root.edited(index, text); }
+        VerticalLayout {
+            spacing: 4px;
+            SectionTitle { text: "模型名称"; }
+            name-input := LineEdit {
+                height: max(44px, 48px * Theme.scale);
+                min-width: 0px;
+                font-size: 15px * Theme.scale;
+                text: root.model.name;
+                placeholder-text: "模型名称";
+                edited(text) => { root.renamed(text); name-input.text = root.model.name; }
+            }
         }
         Rectangle { height: 1px; background: Theme.border; }
-        CopyText { text: root.model.best ? "价格系数 · 当前最低" : root.model.estimate ? "价格系数 · 暂估" : "价格系数"; }
-        Text { text: root.model.coefficient; color: Theme.accent; font-size: 24px * Theme.scale; font-weight: 700; wrap: char-wrap; }
-        Text { text: root.model.error; min-height: 16px * Theme.scale; color: Theme.error; font-size: 12px * Theme.scale; wrap: word-wrap; }
+        SectionTitle { text: "每百万 token 单价 · 相同货币与单位"; }
+        HorizontalLayout {
+            spacing: 10px;
+            first-field := PriceRow {
+                label: root.model.fields[0].label;
+                value: root.model.fields[0].value;
+                error: root.model.fields[0].error;
+                unit: root.model.fields[0].unit;
+                edited(text) => { root.edited(0, text); }
+            }
+            PriceRow {
+                label: root.model.fields[1].label; value: root.model.fields[1].value;
+                error: root.model.fields[1].error; unit: root.model.fields[1].unit;
+                edited(text) => { root.edited(1, text); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            for index in [2, 3]: PriceRow {
+                label: root.model.fields[index].label; value: root.model.fields[index].value;
+                error: root.model.fields[index].error; unit: root.model.fields[index].unit;
+                edited(text) => { root.edited(index, text); }
+            }
+        }
+        PriceRow {
+            label: root.model.fields[4].label; value: root.model.fields[4].value;
+            error: root.model.fields[4].error; unit: root.model.fields[4].unit;
+            edited(text) => { root.edited(4, text); }
+        }
+        Rectangle {
+            background: root.model.best ? Theme.accent-soft : Theme.surface-alt;
+            border-radius: 12px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "价格系数"; color: Theme.muted; font-size: 13px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; }
+                    if root.model.best: Chip { text: "当前最低"; ink: Theme.on-accent; fill: Theme.accent; }
+                    if root.model.estimate && !root.model.best: Chip { text: "暂估"; ink: Theme.muted; fill: Theme.border; }
+                }
+                Text { text: root.model.coefficient; color: root.model.best ? Theme.accent : Theme.text; font-size: 26px * Theme.scale; wrap: char-wrap; }
+            }
+        }
+        if root.model.error != "": Text { text: root.model.error; color: Theme.error; font-size: 12px * Theme.scale; wrap: word-wrap; }
     }
 }
 
@@ -295,35 +491,68 @@ export component MainWindow inherits Window {
     VerticalLayout {
         visible: dismissed-focus.enabled;
         padding: 12px;
-        spacing: 8px;
-        Text { text: "模型价格对比"; color: Theme.text; font-size: 20px * Theme.scale; font-weight: 700; }
+        padding-top: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: "模型价格对比"; color: Theme.text; font-size: 22px * Theme.scale; wrap: word-wrap; }
+            CopyText { text: "中转站综合单价 · 离线计算"; }
+        }
         HorizontalLayout {
             spacing: 8px;
             settings-button := ActionButton { text: "设置"; clicked => { root.show-settings = true; root.show-about = false; } }
             about-button := ActionButton { text: "关于"; clicked => { root.show-about = true; root.show-settings = false; } }
             clear-all-button := ActionButton {
+                kind: ButtonKind.danger;
                 text: "全部清空";
                 enabled: root.can-clear-all;
                 clicked => { root.clear-requested(); }
             }
         }
-        if root.clear-feedback != "": CopyText { text: root.clear-feedback; }
+        if root.clear-feedback != "": Rectangle {
+            background: Theme.accent-soft;
+            border-radius: 10px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                Text { text: root.clear-feedback; color: Theme.accent; font-size: 12px * Theme.scale; wrap: word-wrap; }
+            }
+        }
         content-scroll := VerticalScroll {
             dismiss-input: true;
             dismiss-editing => { if !dismissed-focus.has-focus { dismissed-focus.focus(); } }
             VerticalLayout {
                 spacing: 12px;
-                padding-right: 4px;
+                padding-bottom: 16px;
+                // Result summary: filled when there is a clear winner, red when inputs need fixing.
                 Rectangle {
-                    background: Theme.result-bg;
-                    border-radius: 12px;
+                    background: root.winner < 0 ? Theme.error-soft : root.winner > 0 ? Theme.accent : Theme.accent-soft;
+                    border-radius: 16px;
                     VerticalLayout {
-                        padding: 12px; spacing: 8px;
-                        Text { text: root.headline; color: root.winner < 0 ? Theme.error : Theme.accent; font-size: 20px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-                        CopyText { text: root.detail; }
+                        padding: 16px;
+                        spacing: 6px;
+                        Text {
+                            text: root.winner < 0 ? "需要修正" : root.winner > 0 ? "比较结果" : "实时预览";
+                            color: root.winner < 0 ? Theme.error : root.winner > 0 ? Theme.on-accent-muted : Theme.accent;
+                            font-size: 12px * Theme.scale;
+                        }
+                        Text {
+                            text: root.headline;
+                            color: root.winner < 0 ? Theme.error : root.winner > 0 ? Theme.on-accent : Theme.text;
+                            font-size: 21px * Theme.scale;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.detail;
+                            color: root.winner < 0 ? Theme.error : root.winner > 0 ? Theme.on-accent-muted : Theme.muted;
+                            font-size: 13px * Theme.scale;
+                            wrap: word-wrap;
+                        }
                     }
                 }
-                CopyText { text: root.storage-status; }
+                CopyText { text: root.storage-status; horizontal-alignment: center; }
                 first-card := ModelPanel {
                     model: root.models[0]; clear-state: root.clear-states[0]; number: 1;
                     edited(field, text) => { root.field-edited(0, field, text); }
@@ -338,17 +567,57 @@ export component MainWindow inherits Window {
                     cleared => { root.clear-model-requested(index); }
                     undo-cleared => { root.undo-clear-model-requested(index); }
                 }
-                if root.ranking.length > 0 : Text { text: root.ranking-title; color: Theme.text; font-size: 20px * Theme.scale; font-weight: 700; }
+                if root.ranking.length > 0: Text { text: root.ranking-title; color: Theme.text; font-size: 18px * Theme.scale; wrap: word-wrap; }
                 for row in root.ranking: Rectangle {
-                    border-radius: 8px; background: row.best ? Theme.result-bg : Theme.surface;
-                    VerticalLayout {
-                        padding: 12px; spacing: 4px;
-                        Text { text: row.place == "" ? row.name : row.place + " · " + row.name; color: row.best ? Theme.accent : Theme.text; font-size: 16px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-                        Text { text: "价格系数 " + row.coefficient; color: Theme.text; font-size: 14px * Theme.scale; wrap: word-wrap; }
-                        if row.saving != "" : CopyText { text: row.saving; }
+                    border-radius: 14px;
+                    background: row.best ? Theme.accent-soft : Theme.surface;
+                    border-width: 1px;
+                    border-color: row.best ? Theme.accent : Theme.border;
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+                        if row.place != "": VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+                            Badge { text: row.place; strong: row.best; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            Text { text: row.name; color: row.best ? Theme.accent : Theme.text; font-size: 15px * Theme.scale; wrap: word-wrap; }
+                            if row.saving != "": CopyText { text: row.saving; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            horizontal-stretch: 0;
+                            CopyText { text: "价格系数"; horizontal-alignment: right; }
+                            Text { text: row.coefficient; color: row.best ? Theme.accent : Theme.text; font-size: 18px * Theme.scale; horizontal-alignment: right; wrap: char-wrap; }
+                        }
                     }
                 }
-                CopyText { text: "计算规则\n价格系数 = (输入 + 输出) × (1 − r) + (缓存读取 + 缓存写入) × r\n\nr = 填写的缓存率 / 100。系数沿用原项目公式，不代表一次真实请求的账单。\n\nBuilt with Slint · slint.dev\nrelay-price-calc-m · 离线计算 · 不申请联网权限"; }
+                Rectangle {
+                    background: Theme.surface;
+                    border-color: Theme.border;
+                    border-width: 1px;
+                    border-radius: 16px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        Text { text: "计算规则"; color: Theme.text; font-size: 15px * Theme.scale; }
+                        Rectangle {
+                            background: Theme.surface-alt;
+                            border-radius: 10px;
+                            HorizontalLayout {
+                                padding: 10px;
+                                Text { text: "价格系数 = (输入 + 输出) × (1 − r) + (缓存读取 + 缓存写入) × r"; color: Theme.text; font-size: 13px * Theme.scale; wrap: word-wrap; }
+                            }
+                        }
+                        CopyText { text: "r = 填写的缓存率 / 100。系数沿用原项目公式，不代表一次真实请求的账单。"; }
+                    }
+                }
+                CopyText { text: "Built with Slint · slint.dev\nrelay-price-calc-m · 离线计算 · 不申请联网权限"; horizontal-alignment: center; }
             }
         }
     }
@@ -364,15 +633,25 @@ export component MainWindow inherits Window {
         Rectangle {
             background: Theme.background;
             VerticalLayout {
-                padding: 12px;
-                spacing: 12px;
-                alignment: start;
-                Text { text: "清空全部价格？"; color: Theme.error; font-size: 20px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-                CopyText { text: "将清空两组价格输入并取消已有撤销。模型名称和设置保留；此操作无法撤销。"; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    clear-cancel-button := ActionButton { text: "取消"; enabled: root.show-clear-confirmation; clicked => { root.clear-cancelled(); } }
-                    clear-confirm-button := ActionButton { text: "确认清空"; enabled: root.show-clear-confirmation; clicked => { root.clear-confirmed(); } }
+                padding: 16px;
+                alignment: center;
+                Rectangle {
+                    background: Theme.surface;
+                    border-color: Theme.border;
+                    border-width: 1px;
+                    border-radius: 18px;
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 12px;
+                        Text { text: "清空全部价格？"; color: Theme.error; font-size: 20px * Theme.scale; wrap: word-wrap; }
+                        Text { text: "将清空两组价格输入并取消已有撤销。模型名称和设置保留；此操作无法撤销。"; color: Theme.muted; font-size: 13px * Theme.scale; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            padding-top: 4px;
+                            clear-cancel-button := ActionButton { text: "取消"; enabled: root.show-clear-confirmation; clicked => { root.clear-cancelled(); } }
+                            clear-confirm-button := ActionButton { kind: ButtonKind.destructive; text: "确认清空"; enabled: root.show-clear-confirmation; clicked => { root.clear-confirmed(); } }
+                        }
+                    }
                 }
             }
         }
@@ -384,33 +663,70 @@ export component MainWindow inherits Window {
         VerticalLayout {
             padding: 12px; spacing: 12px;
             HorizontalLayout {
-                Text { text: "设置"; color: Theme.text; font-size: 22px * Theme.scale; font-weight: 700; }
-                settings-close-button := ActionButton { text: "关闭"; clicked => { root.show-settings = false; } }
+                spacing: 8px;
+                Text { text: "设置"; color: Theme.text; font-size: 22px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; }
+                settings-close-button := ActionButton { horizontal-stretch: 0; min-width: 72px; kind: ButtonKind.tonal; text: "完成"; clicked => { root.show-settings = false; } }
             }
             settings-scroll := VerticalScroll {
                 VerticalLayout {
-                    alignment: start; padding-right: 4px; spacing: 16px;
-                    Text { text: "外观"; color: Theme.text; font-size: 18px * Theme.scale; font-weight: 700; }
-                    theme-button := ActionButton {
-                        text: root.dark-mode ? "切换为浅色" : "切换为深色";
-                        clicked => { root.dark-mode = !root.dark-mode; root.settings-edited(root.dark-mode, root.text-size); }
-                    }
-                    Text { text: "字号：" + root.text-size; color: Theme.text; font-size: 18px * Theme.scale; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        ActionButton {
-                            text: "减小"; enabled: root.text-size > 12;
-                            clicked => { root.text-size = max(12, root.text-size - 1); root.settings-edited(root.dark-mode, root.text-size); }
-                        }
-                        larger-button := ActionButton {
-                            text: "增大"; enabled: root.text-size < 20;
-                            clicked => { root.text-size = min(20, root.text-size + 1); root.settings-edited(root.dark-mode, root.text-size); }
+                    alignment: start; spacing: 8px; padding-bottom: 16px;
+                    SectionTitle { text: "外观"; }
+                    Card {
+                        VerticalLayout {
+                            padding: 4px;
+                            theme-button := ToggleRow {
+                                text: "深色模式";
+                                detail: root.dark-mode ? "当前为深色主题" : "当前为浅色主题";
+                                checked: root.dark-mode;
+                                toggled => { root.dark-mode = !root.dark-mode; root.settings-edited(root.dark-mode, root.text-size); }
+                            }
                         }
                     }
-                    CopyText { text: "字号范围为 12 至 20，默认 14。所有模型卡片、排名和说明会一起缩放，字体继续使用内嵌 Noto Sans CJK SC。"; }
-                    Text { text: "离线保存"; color: Theme.text; font-size: 18px * Theme.scale; font-weight: 700; }
-                    CopyText { text: root.storage-status; }
-                    CopyText { text: "模型名称、价格输入、主题与字号自动保存在本应用私有目录中，仅在本机使用，不上传服务器。\n\n退出后重新打开可恢复已保存的输入。清空只影响价格；单组清空后退出前可撤销，全部清空需要确认且不可撤销。卸载应用或在系统设置中清除应用数据会删除保存内容。\n\n应用不申请联网权限。打开项目主页由系统浏览器处理。"; }
+                    Rectangle { height: 4px; }
+                    SectionTitle { text: "字号"; }
+                    Card {
+                        VerticalLayout {
+                            padding: 14px; spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center; spacing: 2px; horizontal-stretch: 1;
+                                    Text { text: "界面字号"; color: Theme.text; font-size: 15px * Theme.scale; wrap: word-wrap; }
+                                    CopyText { text: "12 至 20，默认 14"; }
+                                }
+                                ActionButton {
+                                    horizontal-stretch: 0; min-width: 52px; kind: ButtonKind.tonal;
+                                    text: "A−"; enabled: root.text-size > 12;
+                                    clicked => { root.text-size = max(12, root.text-size - 1); root.settings-edited(root.dark-mode, root.text-size); }
+                                }
+                                Text { text: root.text-size; min-width: 32px * Theme.scale; color: Theme.text; font-size: 18px * Theme.scale; horizontal-alignment: center; vertical-alignment: center; }
+                                larger-button := ActionButton {
+                                    horizontal-stretch: 0; min-width: 52px; kind: ButtonKind.tonal;
+                                    text: "A+"; enabled: root.text-size < 20;
+                                    clicked => { root.text-size = min(20, root.text-size + 1); root.settings-edited(root.dark-mode, root.text-size); }
+                                }
+                            }
+                            Rectangle {
+                                background: Theme.surface-alt;
+                                border-radius: 10px;
+                                VerticalLayout {
+                                    padding: 12px; spacing: 2px;
+                                    CopyText { text: "预览"; }
+                                    Text { text: "价格系数 6.84"; color: Theme.text; font-size: 15px * Theme.scale; wrap: word-wrap; }
+                                }
+                            }
+                            CopyText { text: "所有模型卡片、排名和说明会一起缩放，字体继续使用内嵌 Noto Sans CJK SC。"; }
+                        }
+                    }
+                    Rectangle { height: 4px; }
+                    SectionTitle { text: "离线保存"; }
+                    Card {
+                        VerticalLayout {
+                            padding: 14px; spacing: 10px;
+                            Text { text: root.storage-status; color: Theme.text; font-size: 14px * Theme.scale; wrap: word-wrap; }
+                            CopyText { text: "模型名称、价格输入、主题与字号自动保存在本应用私有目录中，仅在本机使用，不上传服务器。\n\n退出后重新打开可恢复已保存的输入。清空只影响价格；单组清空后退出前可撤销，全部清空需要确认且不可撤销。卸载应用或在系统设置中清除应用数据会删除保存内容。\n\n应用不申请联网权限。打开项目主页由系统浏览器处理。"; }
+                        }
+                    }
                 }
             }
         }
@@ -421,16 +737,38 @@ export component MainWindow inherits Window {
         VerticalLayout {
             padding: 12px; spacing: 12px;
             HorizontalLayout {
-                Text { text: "关于"; color: Theme.text; font-size: 22px * Theme.scale; font-weight: 700; }
-                about-close-button := ActionButton { text: "关闭"; clicked => { root.show-about = false; } }
+                spacing: 8px;
+                Text { text: "关于"; color: Theme.text; font-size: 22px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; }
+                about-close-button := ActionButton { horizontal-stretch: 0; min-width: 72px; kind: ButtonKind.tonal; text: "完成"; clicked => { root.show-about = false; } }
             }
             about-scroll := VerticalScroll {
                 VerticalLayout {
-                    alignment: start; padding-right: 4px; spacing: 16px;
-                    Text { text: "relay-price-calc-m 0.2.4\nRust + Slint · Android 版"; color: Theme.text; font-size: 18px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-                    CopyText { text: "双模型价格比较 · 应用源码 MIT License\n\n项目主页\nhttps://github.com/A-2788553793/relay-price-calc-m\n\n基于上游项目\nhttps://github.com/A-2788553793/relay-price-calc"; }
-                    project-button := ActionButton { text: "在浏览器打开项目主页"; clicked => { root.open-project-requested(); } }
-                    CopyText { text: "纯离线计算，不收集数据，不申请联网权限。模型输入与外观设置自动保存在应用私有目录，卸载应用或清除应用数据会删除它们。\n\n内嵌 Noto Sans CJK SC 字体（SIL Open Font License）。\n\nBuilt with Slint"; }
+                    alignment: start; spacing: 12px; padding-bottom: 16px;
+                    Card {
+                        VerticalLayout {
+                            padding: 16px; spacing: 4px;
+                            Text { text: "relay-price-calc-m 0.2.5\nRust + Slint · Android 版"; color: Theme.text; font-size: 18px * Theme.scale; wrap: word-wrap; }
+                            CopyText { text: "双模型价格比较 · 应用源码 MIT License"; }
+                        }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding: 16px; spacing: 6px;
+                            SectionTitle { text: "项目主页"; }
+                            Text { text: "https://github.com/A-2788553793/relay-price-calc-m"; color: Theme.accent; font-size: 13px * Theme.scale; wrap: char-wrap; }
+                            Rectangle { height: 4px; }
+                            SectionTitle { text: "基于上游项目"; }
+                            Text { text: "https://github.com/A-2788553793/relay-price-calc"; color: Theme.accent; font-size: 13px * Theme.scale; wrap: char-wrap; }
+                            Rectangle { height: 6px; }
+                            project-button := ActionButton { kind: ButtonKind.primary; text: "在浏览器打开项目主页"; clicked => { root.open-project-requested(); } }
+                        }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding: 16px;
+                            CopyText { text: "纯离线计算，不收集数据，不申请联网权限。模型输入与外观设置自动保存在应用私有目录，卸载应用或清除应用数据会删除它们。\n\n内嵌 Noto Sans CJK SC 字体（SIL Open Font License）。\n\nBuilt with Slint"; }
+                        }
+                    }
                     AboutSlint { preferred-height: 190px * Theme.scale; min-height: 190px * Theme.scale; }
                 }
             }
