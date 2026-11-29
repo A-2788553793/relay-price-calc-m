@@ -18,16 +18,14 @@ fn android_main(app: slint::android::AndroidApp) {
     use slint::android::android_activity::{MainEvent, PollEvent};
 
     let refresh_app = app.clone();
-    let refresh_request = android::RefreshState::default();
-    let last_request = refresh_request.clone();
     slint::android::init_with_event_listener(app.clone(), move |event| {
         if matches!(
             event,
             PollEvent::Main(MainEvent::InitWindow { .. } | MainEvent::GainedFocus)
         ) {
-            android::request_window_refresh_rate(&refresh_app, last_request.clone());
+            android::request_window_refresh_rate(&refresh_app);
         }
     })
     .expect("Android 界面初始化失败");
-    app::run_android(app, refresh_request).expect("手机界面运行失败");
+    app::run_android(app).expect("手机界面运行失败");
 }

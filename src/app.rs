@@ -329,25 +329,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
 }
 
 #[cfg(target_os = "android")]
-pub(crate) fn run_android(
-    app: slint::android::AndroidApp,
-    refresh_request: crate::android::RefreshState,
-) -> Result<(), slint::PlatformError> {
+pub fn run_android(app: slint::android::AndroidApp) -> Result<(), slint::PlatformError> {
     let store = match app.internal_data_path() {
         Some(path) if path.is_absolute() => ConfigStore::in_directory(path),
         _ => ConfigStore::unavailable("无法取得应用私有目录；自动保存不可用"),
     };
     let window = create_window_with_store(store)?;
-    window.set_show_refresh_diagnostics(true);
-    let weak = window.as_weak();
-    let display_app = app.clone();
-    window.on_read_refresh_diagnostics(move || {
-        if let Some(window) = weak.upgrade() {
-            let last_request = *refresh_request.lock().unwrap();
-            let details = crate::android::refresh_diagnostics(&display_app, last_request);
-            window.set_refresh_diagnostics(details.into());
-        }
-    });
     let weak = window.as_weak();
     window.on_open_project_requested(move || {
         if let Err(error) = crate::android::open_project(&app) {
