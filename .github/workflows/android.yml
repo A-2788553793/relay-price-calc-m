@@ -1,4 +1,4 @@
-name: Android APK (test signed)
+name: Android APK (persistent signing)
 
 on:
   push:
@@ -79,7 +79,9 @@ jobs:
       - name: Check formatting, core tests and lint
         run: |
           python3 scripts/check-font.py
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_font.py -v
           bash -n scripts/build-android.sh
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_android_signing.py -v
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_verify_apk.py -v
           cargo fmt --all -- --check
           cargo test --locked --no-default-features
@@ -96,21 +98,27 @@ jobs:
       - name: Check pinned cargo-apk CLI compatibility
         run: python3 scripts/check-build-cli.py
 
-      - name: Build and verify test-signed arm64 APK
+      # Secrets are scoped to this step, never job/GITHUB_ENV or test steps.
+      # Empty/partial/invalid inputs fail closed, without publishing an APK.
+      - name: Build and verify persistently signed arm64 APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
         run: bash scripts/build-android.sh
 
       - name: Upload APK, checksum and legal notices
         uses: actions/upload-artifact@v4
         with:
-          name: relay-price-calc-m-arm64-test-apk
+          name: relay-price-calc-m-arm64-apk
           if-no-files-found: error
           retention-days: 30
           path: |
-            dist/*.apk
+            dist/relay-price-calc-m-arm64.apk
             dist/SHA256SUMS
             dist/BUILD-INFO.txt
             dist/legal/
 
-      # No PR execution, write token, secrets, keystore upload, push or release.
-      # Every run creates a new TEST certificate: uninstall a previous build
-      # before installing another run's APK; uninstalling clears local app data.
+      # No PR execution, write token, keystore upload, push or release.
+      # Keep the four encrypted signing secrets stable; see ANDROID-SIGNING.md.

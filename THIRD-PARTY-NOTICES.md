@@ -15,10 +15,12 @@
 - **Android 后端修改**：[随应用集成的 `i-slint-backend-android-activity` 1.14.1](./vendor/i-slint-backend-android-activity-1.14.1/) 来自 crates.io 发布包（SHA-256 `38c42a78b1ace78c7fa4ba42de61ba85799342c0b8c62adca33f3132dab427c6`），改为按需使用 Android 的 `AChoreographer` 帧回调，并以光标底边与画布偏移定位[插入手柄](./vendor/i-slint-backend-android-activity-1.14.1/javahelper.rs)。其他平台不受影响。
 - **署名提示**：应用「关于」页包含 Slint 官方 `AboutSlint` 署名组件，二次构建或分发时请保留该署名。
 
-## 3. Noto Sans CJK SC 字体
-- **随包文件**：`assets/fonts/NotoSansCJKsc-Regular.otf`（v2.004，未经修改）
-- **许可协议**：SIL Open Font License 1.1（完整协议见 `assets/fonts/LICENSE` 与 `licenses/NotoSansCJK-OFL.txt`；上游来源与 SHA256 校验值见 [assets/fonts/README.md](./assets/fonts/README.md)）。
-- **范围说明**：该字体独立遵循 OFL 1.1，不受本项目源码的 MIT License 约束。
+## 3. Relay Calc Sans SC 字体（Noto Sans CJK SC 子集）
+- **随包文件**：[RelayCalcSansSC-Regular.otf](./assets/fonts/RelayCalcSansSC-Regular.otf)，由 Noto Sans CJK SC Regular v2.004 裁剪并改名；不是未经修改的上游字体。
+- **版权声明**：Copyright © 2014–2021 Adobe (http://www.adobe.com/)。Noto is a trademark of Google Inc.；本子集未获上游背书，保留原版权、商标说明与字体内的 OFL 元数据。
+- **修改范围**：`gb2312-ui-v1`，保留 GB2312 全集、ASCII、常用标点及 Rust/Slint 字面量用字；从 16,437,364 字节缩至 1,896,680 字节。源码用字覆盖、大小与校验值由离线脚本检查；自定义名称中的生僻字依赖系统字体回退，需真机确认。
+- **许可协议**：SIL Open Font License 1.1（完整协议见 [assets/fonts/LICENSE](./assets/fonts/LICENSE) 与 [licenses/NotoSansCJK-OFL.txt](./licenses/NotoSansCJK-OFL.txt)；上游来源、重建方法与 SHA-256 校验值见 [assets/fonts/README.md](./assets/fonts/README.md) 和 [subset.json](./assets/fonts/subset.json)）。
+- **范围说明**：该字体及其修改版独立遵循 OFL 1.1，不受本项目源码的 MIT License 约束。
 
 ## 4. 其他 Rust 与系统依赖
 - 所有 Rust 传递依赖的精确版本均锁定于 [Cargo.lock](./Cargo.lock)。

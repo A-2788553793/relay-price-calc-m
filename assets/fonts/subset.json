@@ -1,0 +1,13 @@
+{
+  "profile": "gb2312-ui-v1",
+  "fonttools_version": "4.61.1",
+  "source_url": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+  "source_sha256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b",
+  "license_sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+  "family": "Relay Calc Sans SC",
+  "postscript_name": "RelayCalcSansSC-Regular",
+  "sha256": "f729136afe99ece0a037c402b497422e30c8cb73084a228cb1d1949316aceceb",
+  "bytes": 1896680,
+  "codepoints": 7814,
+  "glyphs": 7814
+}

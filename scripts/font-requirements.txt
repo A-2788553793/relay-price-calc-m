@@ -1,0 +1,2 @@
+# Only needed to regenerate the committed font; normal builds use stdlib checks.
+fonttools==4.61.1

@@ -1,6 +1,6 @@
 # 项目说明与开发文档
 
-本文档说明 `relay-price-calc-m`（`v0.2.6`）的交互与计算规则、模块结构、存储与 Android 平台适配细节，以及本地测试和打包方法。
+本文档说明 `relay-price-calc-m`（`v0.2.7`）的交互与计算规则、模块结构、存储与 Android 平台适配细节，以及本地测试和打包方法。
 
 ## 1. 交互与输入规则
 
@@ -38,7 +38,7 @@
 | `src/android.rs` / `src/lib.rs` | Android `NativeActivity` 入口、主线程窗口高刷请求与浏览器 Intent |
 | `ui/app.slint` | 主界面、无滑条 `VerticalScroll`、清空确认弹窗、主题缩放及设置/关于页 |
 | `vendor/` | 通过 `[patch.crates-io]` 锁定的 `i-slint-core` 与 `i-slint-backend-android-activity` 1.14.1 补丁副本 |
-| `scripts/` | 字体覆盖检查（`check-font.py`）、Linux 打包（`build-android.sh`）与 APK 校验（`verify-apk.py`） |
+| `scripts/` | 字体覆盖检查（`check-font.py`、`font_common.py`）、确定性子集重建（`subset-font.py`、`font-requirements.txt`）、签名初始化与校验（`setup-android-signing.py`、`android-signing.py`）、Linux 打包（`build-android.sh`）与 APK 校验（`verify-apk.py`）；对应 Python 回归测试为 `test_font.py`、`test_android_signing.py`、`test_verify_apk.py` |
 | `tests/` | 核心公式（`core.rs`）、持久化（`storage.rs`）及 UI/IME/滚动/失焦测试（`ui.rs`、`ui_storage.rs`） |
 
 - **Cargo 特性**：默认无图形依赖，仅编译核心与存储层；启用 `--features ui` 后在桌面端使用软件渲染器，在 Android 端启用 `backend-android-activity-06`（Skia）。
@@ -46,7 +46,7 @@
 ## 4. 存储与 Android 适配
 
 - **原子持久化**：Android 端保存在内部私有目录 `config.json`（`version = 1`，仅存原始输入字符串、模型名、主题与字号）。写入时通过 `0o600` 临时文件 + `sync_all` + `rename` 原子替换；兼容截取旧版 4 模型配置前两组；遇到损坏文件先备份为 `config.broken-*.json`，遇到未知版本号或超 `1 MiB` 文件则进入只读保护。
-- **内嵌中文字体**：编译期静态嵌入 `assets/fonts/NotoSansCJKsc-Regular.otf`（v2.004），避免不同 Android ROM 缺字。
+- **内嵌中文字体**：编译期静态嵌入 [RelayCalcSansSC-Regular.otf](./assets/fonts/RelayCalcSansSC-Regular.otf)（家族名 `Relay Calc Sans SC`），由 Noto Sans CJK SC Regular v2.004 裁剪并改名，保留 OFL 1.1 许可及版权元数据。`gb2312-ui-v1` 子集保留 GB2312 全集（含 6763 汉字）、ASCII、常用标点及所有 Rust/Slint 字面量用字；从 16,437,364 字节缩至 1,896,680 字节。普通构建仅运行标准库离线检查，不需要下载字体或安装 fontTools；重建需使用固定版本工具，见 [assets/fonts/README.md](./assets/fonts/README.md)。生僻模型名仍依赖系统字体回退，需真机确认。
 - **输入法与光标手柄适配**：Android 端价格输入框采用 `InputType.text` 绕开 Slint 1.14 `CommitComposition` 在 `decimal` 模式下误拒小数点后数字的问题，由 Rust 模型层统一校验；同时在 Android 后端按 `anchor_origin.y + render_offset_y` 对齐单光标蓝色水滴手柄顶端与闪烁光标底边，兼容状态栏安全区偏移。
 - **自适应窗口高刷新率**：在 `InitWindow` 与 `GainedFocus` 时，通过 `AndroidApp::run_on_java_main_thread` 设置 `WindowManager.LayoutParams.preferredRefreshRate` 请求同分辨率高刷档位（优先 `120 Hz ± 0.5 Hz`，次选 `< 120 Hz` 最高高刷档，否则选 `> 120 Hz` 最低档；仅 `≤ 60 Hz` 时保持系统默认），不叠加原生 Surface 帧率提示。
 - **VSync 垂直同步帧节奏**：前台存在动画或待重绘内容时，Android 后端通过 `AChoreographer_postFrameCallback` 随屏幕垂直同步推进动画并渲染，取代固定 `10 ms` 轮询；静止与后台时不空转续订，若帧回调异常或超 `100 ms` 未到达则自动回退 `10 ms` 轮询。
@@ -56,9 +56,11 @@
 
 ```bash
 # 字体覆盖、脚本语法与校验器自测
-python3 scripts/check-font.py
+python3 -I scripts/check-font.py
+python3 -I scripts/test_font.py -v
 bash -n scripts/build-android.sh
-python3 scripts/test_verify_apk.py
+python3 -I scripts/test_android_signing.py -v
+python3 -I scripts/test_verify_apk.py -v
 
 # 格式、测试与严格 Clippy（Rust 1.90.0，共 95 项测试）
 cargo fmt --all -- --check
@@ -69,4 +71,6 @@ cargo clippy --locked --all-targets --features ui -- -D warnings
 cargo run --locked --features ui
 ```
 
-**Android 打包（Linux x86_64）**：配置 JDK 17、Android SDK（`platforms;android-34`、`build-tools;35.0.0`）、NDK `28.2.13676358` 及 `cargo-apk 0.10.0` 后运行 `bash scripts/build-android.sh`，测试签名 APK 与校验信息输出至 `dist/`。
+**Android 打包（Linux x86_64）**：配置 JDK 17、Android SDK（`platforms;android-34`、`build-tools;35.0.0`）、NDK `28.2.13676358` 及 `cargo-apk 0.10.0`，并按 [ANDROID-SIGNING.md](./ANDROID-SIGNING.md) 完成固定签名的一次性配置后，运行 `bash scripts/build-android.sh`。构建要求 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_SIGNING_CERT_SHA256` 四个环境输入；GitHub Actions 只在打包步骤注入同名 Secrets，缺失或证书指纹不符时直接失败，不回退临时证书。
+
+cargo-apk 0.10.0 仅使用隔离的一次性 **packaging-only** 密钥生成打包中间件，避免其命令/错误输出接触正式密码；最终对齐后的 APK 由固定密钥单独签名，并核对其 SHA-256 证书指纹。只分发 `dist/relay-price-calc-m-arm64.apk`，同时输出 `SHA256SUMS`、`BUILD-INFO.txt` 与 `legal/`；临时密钥、正式密钥恢复文件均不上传。保持包名、固定证书及不回退的版本号即可覆盖升级并保留本机数据；从已发布的一次性测试签名包迁移仍需先卸载一次。

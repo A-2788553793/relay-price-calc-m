@@ -2,4 +2,13 @@
 /dist/
 *.keystore
 *.jks
+*.p12
+*.pfx
+# Encoded keystore backups are secrets too (not just the binary originals).
+*.b64
+*.base64
+*.p12.*
+*.pfx.*
+*.jks.*
+*.keystore.*
 .local/

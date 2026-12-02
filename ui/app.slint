@@ -1,5 +1,5 @@
 import { LineEdit, AboutSlint, Palette } from "std-widgets.slint";
-import "../assets/fonts/NotoSansCJKsc-Regular.otf";
+import "../assets/fonts/RelayCalcSansSC-Regular.otf";
 
 export global Theme {
     in-out property <bool> dark: false;
@@ -466,7 +466,7 @@ export component MainWindow inherits Window {
     min-height: 300px;
     background: Theme.background;
     default-font-size: root.text-size * 1px;
-    default-font-family: "Noto Sans CJK SC";
+    default-font-family: "Relay Calc Sans SC";
     full-screen: false;
     in property <[ModelCard]> models;
     in property <[RankingRow]> ranking;
@@ -787,7 +787,7 @@ export component MainWindow inherits Window {
                                     Text { text: "价格系数 6.84"; color: Theme.text; font-size: 15px * Theme.scale; wrap: word-wrap; }
                                 }
                             }
-                            CopyText { text: "所有模型卡片、排名和说明会一起缩放，字体继续使用内嵌 Noto Sans CJK SC。"; }
+                            CopyText { text: "所有模型卡片、排名和说明会一起缩放，使用内嵌常用中文字体；生僻字尝试使用系统字体。"; }
                         }
                     }
                     Rectangle { height: 4px; }
@@ -819,7 +819,7 @@ export component MainWindow inherits Window {
                     Card {
                         VerticalLayout {
                             padding: 16px; spacing: 4px;
-                            Text { text: "relay-price-calc-m 0.2.6\nRust + Slint · Android 版"; color: Theme.text; font-size: 18px * Theme.scale; wrap: word-wrap; }
+                            Text { text: "relay-price-calc-m 0.2.7\nRust + Slint · Android 版"; color: Theme.text; font-size: 18px * Theme.scale; wrap: word-wrap; }
                             CopyText { text: "双模型价格比较 · 应用源码 MIT License"; }
                         }
                     }
@@ -838,7 +838,7 @@ export component MainWindow inherits Window {
                     Card {
                         VerticalLayout {
                             padding: 16px;
-                            CopyText { text: "纯离线计算，不收集数据，不申请联网权限。模型输入与外观设置自动保存在应用私有目录，卸载应用或清除应用数据会删除它们。\n\n内嵌 Noto Sans CJK SC 字体（SIL Open Font License）。\n\nBuilt with Slint"; }
+                            CopyText { text: "纯离线计算，不收集数据，不申请联网权限。模型输入与外观设置自动保存在应用私有目录，卸载应用或清除应用数据会删除它们。\n\n内嵌 Relay Calc Sans SC 字体，由 Noto Sans CJK SC 裁剪（SIL Open Font License）。\n\nBuilt with Slint"; }
                         }
                     }
                     AboutSlint { preferred-height: 190px * Theme.scale; min-height: 190px * Theme.scale; }

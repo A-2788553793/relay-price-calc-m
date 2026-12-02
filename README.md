@@ -1,6 +1,6 @@
 # relay-price-calc-m
 
-基于 [A-2788553793/relay-price-calc](https://github.com/A-2788553793/relay-price-calc) 的离线 Android 版（当前版本 `v0.2.6`），使用 Rust + Slint 构建，用于横向对比两个 AI 模型或中转渠道的综合单价。
+基于 [A-2788553793/relay-price-calc](https://github.com/A-2788553793/relay-price-calc) 的离线 Android 版（当前版本 `v0.2.7`），使用 Rust + Slint 构建，用于横向对比两个 AI 模型或中转渠道的综合单价。
 
 ## 核心功能
 
@@ -8,7 +8,7 @@
 - **输入容错与精度**：支持自定义模型名（最多 30 字）；兼容小数、全角数字、中文句号和科学计数法，缓存率可带一个末尾 `%` 或 `％`；微差自动增精展示，单侧非法或溢出输入标红隔离。
 - **移动端触控与高刷体验**：全屏无滚动条触屏滑动，按松手瞬时速度滑行、仿 Android 原生减速曲线的惯性滚动；Android 端自适应请求窗口高刷新率并按 `AChoreographer` 垂直同步绘制；点击空白或上下滑动自动收起输入焦点与软键盘。
 - **纯离线防误清存储**：单组清空可在本次会话内撤销，全部清空需二次确认；改动自动原子保存到应用私有目录，不申请联网或外部存储权限。
-- **外观设置**：支持浅色 / 深色主题与 `12–20` 字号缩放。
+- **外观与轻量字体**：支持浅色 / 深色主题与 `12–20` 字号缩放；内嵌裁剪版常用中文字体（`Relay Calc Sans SC`，保留 GB2312 全部 6763 个汉字及界面用字），大幅减小安装包体积。
 
 ## 计算公式
 
@@ -20,12 +20,13 @@
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/A-2788553793/relay-price-calc-m/releases) 下载最新 `v0.2.6` APK（Android 8.0+，`arm64-v8a`）。
+前往 [GitHub Releases](https://github.com/A-2788553793/relay-price-calc-m/releases) 下载最新 `v0.2.7` APK（Android 8.0+，`arm64-v8a`）。
 
-> CI 测试包每次使用一次性证书签名，无法直接覆盖安装不同构建的旧包；升级前请先卸载旧版（会清除本地保存记录）。
+> 新工作流统一使用固定证书签名：按 [ANDROID-SIGNING.md](./ANDROID-SIGNING.md) 完成一次性配置后，同包名、同证书且版本号不回退的后续 APK 可覆盖安装，保留本机数据。已发布的 v0.2.6 及更早测试包仍使用一次性证书，首次换到固定签名时需卸载旧包（会清除保存记录）。未配置签名时构建会直接失败，不会退回临时证书。
 
 ## 文档与许可
 
 - [DOCUMENTATION.md](./DOCUMENTATION.md)：架构设计、计价与存储细节、Android 适配及打包说明
+- [ANDROID-SIGNING.md](./ANDROID-SIGNING.md)：固定签名初始化、GitHub Secrets 配置与密钥备份
 - [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)：第三方软件、本地补丁与字体许可声明
 - 开源协议：[MIT License](./LICENSE)
