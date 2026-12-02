@@ -321,6 +321,8 @@ exit 91
                 if phase == "cargo":
                     self.assertEqual(result.returncode, 91)
                     self.assertIn(b"cargo-fixture-reached", output)
+                elif phase == "invalid":
+                    self.assertIn(b"android_keystore_base64 is not valid base64", output.lower())
                 else:
                     self.assertIn(b"signing", output.lower())
 
